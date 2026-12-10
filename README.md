@@ -330,6 +330,23 @@ python -m simulacao.demo --cenario medio --controle atuado --duracao 600 --atras
 
 `experimentos` roda os quatro cenários e a ponte da visão, nos dois controladores, sem janela. `demo` abre o sumo-gui.
 
+### Atalho no Windows
+
+Na pasta do projeto, dois cliques em `abrir-sumo.bat` abrem o sumo-gui no cenário **desbalanceado** com controle **atuado** (o maior contraste com o plano fixo). `abrir-sumo-fixo.bat` repete o cenário com controle **fixo**, para comparar no palco. O script entra sozinho na pasta dele, então também funciona se for chamado de outro diretório.
+
+Ele usa o `.venv` que já existir (o `python.exe` de `.venv\Scripts`) e cria o ambiente se faltar. Se o SUMO ainda não estiver nesse ambiente, instala com `python -m pip` (sem chamar `pip.exe`). Se o script já tiver instalado e o `requirements.txt` mudar depois, instala de novo. Na primeira vez isso pode demorar — vale testar antes da apresentação.
+
+Argumentos a mais são os do demo e substituem o padrão (vale o último de cada opção):
+
+```bat
+abrir-sumo.bat
+abrir-sumo.bat --cenario pico
+abrir-sumo.bat --cenario medio --duracao 600
+abrir-sumo-fixo.bat --cenario madrugada
+```
+
+No PowerShell: `.\abrir-sumo.ps1` e `.\abrir-sumo-fixo.ps1`, com `-Cenario`, `-Controle`, `-Duracao`, `-Atraso`, `-DemandaVisao` e `-Semente`. Se a política de execução bloquear o `.ps1`, use o `.bat`.
+
 ### Ponte com a visão
 
 No protótipo da câmera, cada ciclo pode ser gravado:
