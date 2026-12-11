@@ -323,7 +323,19 @@ def test_comando_navegador_modo_app():
     cmd = app.comando_navegador(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "http://127.0.0.1:5000/")
     assert cmd[1] == "--app=http://127.0.0.1:5000/"
     assert cmd[2].startswith("--window-size=")
-    assert not any(c.startswith("--user-data-dir") for c in cmd)
+    assert cmd[2] == "--window-size=700,360"
+    perfil = [c for c in cmd if c.startswith("--user-data-dir=")]
+    assert len(perfil) == 1
+    assert perfil[0].endswith("smart-traffic-light-app-profile")
+    assert "--no-first-run" in cmd
+    assert "--no-default-browser-check" in cmd
+    assert "--disable-extensions" in cmd
+
+
+def test_perfil_navegador_na_pasta_temporaria():
+    import tempfile
+
+    assert app.perfil_navegador() == str(Path(tempfile.gettempdir()) / "smart-traffic-light-app-profile")
 
 
 def test_rota_assets_imagens():
@@ -361,7 +373,10 @@ def test_caminho_asset_seguro(tmp_path):
 
 
 def test_pagina_enxuta_com_imagens():
-    assert "/assets/app-icon.png" in app.PAGINA
+    assert "<header" not in app.PAGINA
+    assert "<h1" not in app.PAGINA
+    assert "<title>Semáforo Inteligente</title>" in app.PAGINA
+    assert "/assets/favicon.png" in app.PAGINA
     assert "/assets/preview-camera.jpg" in app.PAGINA
     assert "/assets/preview-sumo.jpg" in app.PAGINA
     assert 'rel="icon"' in app.PAGINA

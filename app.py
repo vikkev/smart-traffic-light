@@ -16,6 +16,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -33,7 +34,7 @@ CONTROLES_SUMO = ("atuado", "fixo")
 CENARIO_PADRAO = "desbalanceado"
 CONTROLE_PADRAO = "atuado"
 
-TAMANHO_JANELA = (680, 414)
+TAMANHO_JANELA = (700, 360)
 ESPERA_FECHAMENTO_S = 1.5
 
 
@@ -237,10 +238,29 @@ def encontrar_navegador(ambiente=None, existe=os.path.exists, qual=shutil.which,
     return None
 
 
-def comando_navegador(navegador, url, tamanho=TAMANHO_JANELA):
-    """Comando para abrir a URL numa janela de aplicativo, sem barras do navegador."""
+def perfil_navegador():
+    """Pasta de perfil própria do app, para abrir numa instância separada do navegador."""
+    return str(Path(tempfile.gettempdir()) / "smart-traffic-light-app-profile")
+
+
+def comando_navegador(navegador, url, tamanho=TAMANHO_JANELA, perfil=None):
+    """Comando para abrir a URL numa janela de aplicativo, sem barras do navegador.
+
+    Usa um perfil próprio: se o navegador já estiver aberto com o perfil normal,
+    a janela nova herdaria o tamanho da janela existente e ignoraria --window-size.
+    """
     largura, altura = tamanho
-    return [navegador, f"--app={url}", f"--window-size={largura},{altura}"]
+    perfil = perfil or perfil_navegador()
+    return [
+        navegador,
+        f"--app={url}",
+        f"--window-size={largura},{altura}",
+        f"--user-data-dir={perfil}",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-extensions",
+        "--disable-features=Translate",
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -588,18 +608,20 @@ PAGINA = r"""<!doctype html>
   }
   main {
     flex: 1;
-    min-height: 0;
+    min-height: 100vh;
     display: flex;
     flex-direction: column;
-    padding: 18px 20px 18px;
+    align-items: center;
+    justify-content: center;
+    padding: 18px 20px;
     overflow-y: auto;
   }
-  header { display: flex; align-items: center; gap: 10px; margin: 0 2px 14px; }
-  header img { width: 30px; height: 30px; border-radius: 8px; display: block; }
-  h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 
   .cards {
     flex: 0 0 auto;
+    width: 100%;
+    max-width: 660px;
+    margin: auto;
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 14px;
@@ -740,11 +762,6 @@ PAGINA = r"""<!doctype html>
 </head>
 <body>
 <main>
-  <header>
-    <img src="/assets/app-icon.png" alt="">
-    <h1>Semáforo Inteligente</h1>
-  </header>
-
   <section class="cards">
     <div class="card">
       <img class="foto" src="/assets/preview-camera.jpg" alt="Câmera com detecção YOLO">
@@ -883,6 +900,13 @@ PAGINA = r"""<!doctype html>
 
   atualizar();
   setInterval(atualizar, 700);
+
+  try {
+    var alturaIdeal = 360;
+    if (window.outerHeight > alturaIdeal + 160 && window.outerWidth > 0) {
+      window.resizeTo(700, alturaIdeal);
+    }
+  } catch (e) {}
 
   window.addEventListener("pagehide", function () {
     try { navigator.sendBeacon("/api/shutdown"); } catch (e) {}
