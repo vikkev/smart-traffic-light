@@ -254,3 +254,34 @@ def test_smoke_semaforo_auto_perp_se_detectar():
     u = debug.get("u")
     assert u is not None
     assert abs(vx * u[0] + vy * u[1]) < 0.4
+
+
+def test_tremor_em_cima_da_linha_nao_conta_de_novo():
+    """Carro cruza e o pé da caixa treme perto da linha: conta só uma vez."""
+    linha = ((0, 100), (200, 100))
+    estado = {}
+    contagem = {}
+    for y2 in (40, 80, 99, 112, 98, 103, 118, 140):
+        atualizar_contagem([make_bbox(y2 - 40, y2, track_id=17)], linha, estado, contagem)
+    assert contagem.get("person", 0) == 1
+
+
+def test_andar_ao_longo_da_linha_conta_uma_vez():
+    """Pessoa andando em cima da linha, indo e voltando de lado: conta uma vez só."""
+    linha = ((0, 100), (200, 100))
+    estado = {}
+    contagem = {}
+    ys = [60, 90, 97, 104, 98, 106, 95, 101, 108, 94, 99, 107, 130]
+    for y2 in ys:
+        atualizar_contagem([make_bbox(y2 - 60, y2, track_id=64)], linha, estado, contagem)
+    assert contagem.get("person", 0) == 1
+
+
+def test_voltar_de_verdade_conta_de_novo():
+    """Se o objeto volta para longe do outro lado, a nova travessia conta."""
+    linha = ((0, 100), (200, 100))
+    estado = {}
+    contagem = {}
+    for y2 in (60, 140, 60):
+        atualizar_contagem([make_bbox(y2 - 40, y2, track_id=3)], linha, estado, contagem)
+    assert contagem.get("person", 0) == 2
