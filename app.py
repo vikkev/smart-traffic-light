@@ -186,22 +186,44 @@ def mensagem_fim(nome, codigo, saida=""):
 # ---------------------------------------------------------------------------
 
 COR = {
-    "fundo": "#0f172a",
-    "card": "#1e293b",
-    "card_hover": "#263449",
-    "borda": "#334155",
-    "texto": "#f8fafc",
-    "suave": "#94a3b8",
-    "verde": "#22c55e",
-    "verde_hover": "#16a34a",
-    "ambar": "#f59e0b",
-    "vermelho": "#ef4444",
-    "azul": "#38bdf8",
-    "log": "#0b1220",
-    "selecionado": "#172a3f",
+    "fundo": "#f5f6f8",
+    "superficie": "#ffffff",
+    "borda": "#e2e5ea",
+    "borda_forte": "#c9ced6",
+    "texto": "#111827",
+    "suave": "#6b7280",
+    "primario": "#18181b",
+    "primario_hover": "#27272a",
+    "secundario_hover": "#f3f4f6",
+    "erro": "#b91c1c",
+    "log_fundo": "#fafafa",
 }
 
-FONTE = "Segoe UI"
+NOMES_CENARIO = {
+    "desbalanceado": "Desbalanceado",
+    "pico": "Pico",
+    "medio": "Médio",
+    "madrugada": "Madrugada",
+}
+NOMES_CONTROLE = {"atuado": "Atuado", "fixo": "Fixo"}
+
+LARGURA = 680
+
+
+def resumo_sumo(cenario=CENARIO_PADRAO, controle=CONTROLE_PADRAO):
+    """Texto curto com o cenário e o controle escolhidos."""
+    return f"Cenário {cenario} · Controle {controle}"
+
+
+def escolher_fonte_ui(janela):
+    """Segoe UI no Windows; no Linux usa a primeira fonte parecida disponível."""
+    import tkinter.font as tkfont
+
+    disponiveis = set(tkfont.families(janela))
+    for nome in ("Segoe UI", "Selawik", "Inter", "Noto Sans", "DejaVu Sans"):
+        if nome in disponiveis:
+            return nome
+    return "TkDefaultFont"
 
 
 def fonte_log(janela):
@@ -215,269 +237,302 @@ def fonte_log(janela):
     return "TkFixedFont"
 
 
-class Opcao:
-    """Linha clicável que funciona como botão de opção (radio)."""
+class Botao:
+    """Botão simples desenhado com Label (primário escuro ou secundário com borda)."""
 
-    def __init__(self, pai, grupo, valor, titulo, descricao="", cor=None):
+    def __init__(self, pai, texto, comando, fonte, primario=True):
         import tkinter as tk
 
-        self.grupo = grupo
-        self.valor = valor
-        self.cor = cor or COR["verde"]
-        self.frame = tk.Frame(pai, bg=COR["card"], highlightthickness=1,
-                              highlightbackground=COR["borda"], cursor="hand2")
-        self.marca = tk.Canvas(self.frame, width=18, height=18, bg=COR["card"],
-                               highlightthickness=0, cursor="hand2")
-        self.marca.pack(side="left", padx=(12, 10), pady=8)
-        textos = tk.Frame(self.frame, bg=COR["card"], cursor="hand2")
-        textos.pack(side="left", fill="x", expand=True, pady=6)
-        self.titulo = tk.Label(textos, text=titulo, bg=COR["card"], fg=COR["texto"],
-                               font=(FONTE, 10), anchor="w", cursor="hand2")
-        self.titulo.pack(fill="x")
-        self.descricao = None
-        if descricao:
-            self.descricao = tk.Label(textos, text=descricao, bg=COR["card"], fg=COR["suave"],
-                                      font=(FONTE, 9), anchor="w", cursor="hand2")
-            self.descricao.pack(fill="x")
-        self.widgets = [self.frame, self.marca, textos, self.titulo]
-        if self.descricao:
-            self.widgets.append(self.descricao)
-        for w in self.widgets:
-            w.bind("<Button-1>", lambda e: self.grupo.escolher(self.valor))
-        grupo.opcoes.append(self)
+        self.comando = comando
+        self.ativo = True
+        self.primario = primario
+        if primario:
+            self.frame = tk.Frame(pai, bg=COR["primario"], highlightthickness=0, cursor="hand2")
+            self.label = tk.Label(self.frame, text=texto, bg=COR["primario"], fg="#ffffff",
+                                  font=(fonte, 10), padx=14, pady=7, cursor="hand2")
+        else:
+            self.frame = tk.Frame(pai, bg=COR["superficie"], highlightthickness=1,
+                                  highlightbackground=COR["borda_forte"], cursor="hand2")
+            self.label = tk.Label(self.frame, text=texto, bg=COR["superficie"], fg=COR["texto"],
+                                  font=(fonte, 9), padx=10, pady=3, cursor="hand2")
+        self.label.pack(fill="both", expand=True)
+        for w in (self.frame, self.label):
+            w.bind("<Enter>", self._entrar)
+            w.bind("<Leave>", self._sair)
+            w.bind("<Button-1>", self._clicar)
 
-    def desenhar(self, selecionado):
-        fundo = COR["selecionado"] if selecionado else COR["card"]
-        borda = self.cor if selecionado else COR["borda"]
-        self.frame.configure(bg=fundo, highlightbackground=borda)
-        for w in self.widgets[1:]:
-            if w is not self.marca:
-                w.configure(bg=fundo)
-        self.marca.configure(bg=fundo)
-        self.marca.delete("all")
-        self.marca.create_oval(2, 2, 16, 16, outline=self.cor if selecionado else COR["suave"], width=2)
-        if selecionado:
-            self.marca.create_oval(6, 6, 12, 12, fill=self.cor, outline=self.cor)
+    def _pintar(self, hover):
+        if self.primario:
+            cor = COR["primario_hover"] if hover else COR["primario"]
+        else:
+            cor = COR["secundario_hover"] if hover else COR["superficie"]
+        self.frame.configure(bg=cor)
+        self.label.configure(bg=cor)
+
+    def _entrar(self, _):
+        if self.ativo:
+            self._pintar(True)
+
+    def _sair(self, _):
+        self._pintar(False)
+
+    def _clicar(self, _):
+        if self.ativo:
+            self.comando()
 
 
-class Grupo:
-    def __init__(self, valor):
-        self.valor = valor
-        self.opcoes = []
+class Link:
+    """Texto clicável discreto, como um link."""
 
-    def escolher(self, valor):
-        self.valor = valor
-        for o in self.opcoes:
-            o.desenhar(o.valor == valor)
+    def __init__(self, pai, texto, comando, fonte, fundo):
+        import tkinter as tk
 
-    def atualizar(self):
-        self.escolher(self.valor)
+        self.label = tk.Label(pai, text=texto, bg=fundo, fg=COR["suave"], font=(fonte, 9),
+                              cursor="hand2")
+        self.label.bind("<Enter>", lambda e: self.label.configure(fg=COR["texto"]))
+        self.label.bind("<Leave>", lambda e: self.label.configure(fg=COR["suave"]))
+        self.label.bind("<Button-1>", lambda e: comando())
+
+    def texto(self, texto):
+        self.label.configure(text=texto)
 
 
 class App:
     def __init__(self, raiz_tk):
         import tkinter as tk
+        from tkinter import ttk
 
         self.tk = tk
+        self.ttk = ttk
         self.janela = raiz_tk
+        self.fonte_ui = escolher_fonte_ui(raiz_tk)
         self.processo = None
         self.nome_processo = None
         self.fila = queue.Queue()
         self.saida_atual = []
         self.encerrado_pelo_usuario = False
+        self.log_visivel = False
+        self.personalizar_visivel = False
 
         j = raiz_tk
         j.title("Semáforo Inteligente")
         j.configure(bg=COR["fundo"])
-        j.minsize(900, 740)
-        largura, altura = 980, 780
-        x = max(0, (j.winfo_screenwidth() - largura) // 2)
-        y = max(0, (j.winfo_screenheight() - altura) // 2 - 20)
-        j.geometry(f"{largura}x{altura}+{x}+{y}")
+        j.resizable(False, False)
 
-        # Faixa colorida no topo (semáforo)
-        faixa = tk.Frame(j, bg=COR["fundo"], height=4)
-        faixa.pack(fill="x")
-        for cor in (COR["vermelho"], COR["ambar"], COR["verde"]):
-            tk.Frame(faixa, bg=cor, height=4).pack(side="left", fill="x", expand=True)
+        self._estilo_combobox()
 
-        corpo = tk.Frame(j, bg=COR["fundo"])
-        corpo.pack(fill="both", expand=True, padx=28, pady=(20, 20))
+        self.corpo = tk.Frame(j, bg=COR["fundo"])
+        self.corpo.pack(fill="both", expand=True)
 
-        # Cabeçalho
-        cab = tk.Frame(corpo, bg=COR["fundo"])
-        cab.pack(fill="x", pady=(0, 18))
-        icone = tk.Canvas(cab, width=34, height=58, bg=COR["fundo"], highlightthickness=0)
-        icone.pack(side="left", padx=(0, 14))
-        icone.create_rectangle(3, 1, 31, 57, fill="#020617", outline=COR["borda"], width=1)
-        for i, cor in enumerate((COR["vermelho"], COR["ambar"], COR["verde"])):
-            y = 6 + i * 17
-            icone.create_oval(9, y, 25, y + 14, fill=cor, outline=cor)
-        titulos = tk.Frame(cab, bg=COR["fundo"])
-        titulos.pack(side="left", anchor="w")
-        tk.Label(titulos, text="Semáforo Inteligente", bg=COR["fundo"], fg=COR["texto"],
-                 font=(FONTE, 22, "bold"), anchor="w").pack(fill="x")
-        tk.Label(titulos, text="Painel de demonstração — Visão Computacional & SUMO",
-                 bg=COR["fundo"], fg=COR["suave"], font=(FONTE, 11), anchor="w").pack(fill="x")
+        cab = tk.Frame(self.corpo, bg=COR["fundo"])
+        cab.pack(fill="x", padx=24, pady=(20, 14))
+        tk.Label(cab, text="Semáforo Inteligente", bg=COR["fundo"], fg=COR["texto"],
+                 font=(self.fonte_ui, 15), anchor="w").pack(fill="x")
+        tk.Label(cab, text="Escolha o que deseja abrir.", bg=COR["fundo"], fg=COR["suave"],
+                 font=(self.fonte_ui, 9), anchor="w").pack(fill="x", pady=(2, 0))
 
-        # Cards
-        cards = tk.Frame(corpo, bg=COR["fundo"])
-        cards.pack(fill="both", expand=True)
-        cards.columnconfigure(0, weight=1, uniform="c")
-        cards.columnconfigure(1, weight=1, uniform="c")
-        cards.rowconfigure(0, weight=1)
+        self.cards = tk.Frame(self.corpo, bg=COR["fundo"])
+        self.cards.pack(fill="x", padx=24)
+        self.cards.columnconfigure(0, weight=1, uniform="c")
+        self.cards.columnconfigure(1, weight=1, uniform="c")
 
-        self._card_camera(cards)
-        self._card_sumo(cards)
+        self._card_camera()
+        self._card_sumo()
 
-        # Status + log
-        rodape = tk.Frame(corpo, bg=COR["card"], highlightthickness=1, highlightbackground=COR["borda"])
-        rodape.pack(fill="both", expand=False, pady=(18, 0))
-
-        linha = tk.Frame(rodape, bg=COR["card"])
-        linha.pack(fill="x", padx=16, pady=(12, 6))
-        self.luz_status = tk.Canvas(linha, width=14, height=14, bg=COR["card"], highlightthickness=0)
-        self.luz_status.pack(side="left", padx=(0, 8))
-        self.status = tk.Label(linha, text="Pronto", bg=COR["card"], fg=COR["texto"],
-                               font=(FONTE, 11, "bold"), anchor="w")
-        self.status.pack(side="left")
-        self.botao_parar = self._botao(linha, "Encerrar", self.encerrar, COR["borda"], COR["card_hover"],
-                                       fg=COR["texto"], pequeno=True)
-        self.botao_parar.pack(side="right")
-        self._habilitar_parar(False)
-
-        self.log = tk.Text(rodape, height=7, bg=COR["log"], fg="#cbd5e1",
-                                             insertbackground=COR["texto"], relief="flat",
-                                             font=(fonte_log(raiz_tk), 9), wrap="word", padx=10, pady=8,
-                                             borderwidth=0, highlightthickness=0)
-        self.log.pack(fill="both", expand=True, padx=16, pady=(0, 14))
-        self.log.configure(state="disabled")
-        self._pintar_status(COR["verde"])
-        self.escrever_log("Escolha a Câmera ou o SUMO e clique em Abrir.")
+        self._log()
+        self._rodape()
 
         j.protocol("WM_DELETE_WINDOW", self.fechar)
+        self._ajustar_janela(centralizar=True)
         j.after(150, self._ler_fila)
 
     # -- construção ---------------------------------------------------------
 
-    def _card(self, pai, coluna, titulo, subtitulo, cor):
+    def _estilo_combobox(self):
+        ttk = self.ttk
+        estilo = ttk.Style(self.janela)
+        try:
+            estilo.theme_use("clam")
+        except Exception:
+            pass
+        estilo.configure(
+            "Limpo.TCombobox",
+            fieldbackground=COR["superficie"], background=COR["superficie"],
+            foreground=COR["texto"], bordercolor=COR["borda_forte"],
+            lightcolor=COR["superficie"], darkcolor=COR["superficie"],
+            arrowcolor=COR["suave"], padding=(8, 4), relief="flat",
+        )
+        estilo.map(
+            "Limpo.TCombobox",
+            fieldbackground=[("readonly", COR["superficie"])],
+            foreground=[("readonly", COR["texto"])],
+            bordercolor=[("focus", COR["primario"])],
+            selectbackground=[("readonly", COR["superficie"])],
+            selectforeground=[("readonly", COR["texto"])],
+        )
+        self.janela.option_add("*TCombobox*Listbox.background", COR["superficie"])
+        self.janela.option_add("*TCombobox*Listbox.foreground", COR["texto"])
+        self.janela.option_add("*TCombobox*Listbox.selectBackground", COR["secundario_hover"])
+        self.janela.option_add("*TCombobox*Listbox.selectForeground", COR["texto"])
+        self.janela.option_add("*TCombobox*Listbox.font", (self.fonte_ui, 9))
+
+    def _card(self, coluna, titulo, descricao):
         tk = self.tk
-        card = tk.Frame(pai, bg=COR["card"], highlightthickness=1, highlightbackground=COR["borda"])
-        card.grid(row=0, column=coluna, sticky="nsew", padx=(0, 10) if coluna == 0 else (10, 0))
-        tk.Frame(card, bg=cor, height=3).pack(fill="x")
-        topo = tk.Frame(card, bg=COR["card"])
-        topo.pack(fill="x", padx=20, pady=(16, 6))
-        tk.Label(topo, text=titulo, bg=COR["card"], fg=COR["texto"], font=(FONTE, 15, "bold"),
-                 anchor="w").pack(fill="x")
-        tk.Label(topo, text=subtitulo, bg=COR["card"], fg=COR["suave"], font=(FONTE, 9),
-                 anchor="w").pack(fill="x")
+        card = tk.Frame(self.cards, bg=COR["superficie"], highlightthickness=1,
+                        highlightbackground=COR["borda"])
+        card.grid(row=0, column=coluna, sticky="nsew",
+                  padx=(0, 8) if coluna == 0 else (8, 0))
+        topo = tk.Frame(card, bg=COR["superficie"])
+        topo.pack(fill="x", padx=18, pady=(16, 12))
+        tk.Label(topo, text=titulo, bg=COR["superficie"], fg=COR["texto"],
+                 font=(self.fonte_ui, 12), anchor="w").pack(fill="x")
+        tk.Label(topo, text=descricao, bg=COR["superficie"], fg=COR["suave"],
+                 font=(self.fonte_ui, 9), anchor="w").pack(fill="x", pady=(1, 0))
         return card
 
-    def _rotulo_secao(self, pai, texto):
-        self.tk.Label(pai, text=texto.upper(), bg=COR["card"], fg=COR["suave"],
-                      font=(FONTE, 8, "bold"), anchor="w").pack(fill="x", padx=20, pady=(10, 6))
-
-    def _botao(self, pai, texto, comando, cor, cor_hover, fg="#06240f", pequeno=False):
+    def _radio(self, pai, variavel, valor, texto):
         tk = self.tk
-        b = tk.Label(pai, text=texto, bg=cor, fg=fg, cursor="hand2",
-                     font=(FONTE, 10 if pequeno else 12, "bold"),
-                     padx=16 if pequeno else 20, pady=5 if pequeno else 11)
-        b.configure(highlightthickness=0)
-        b._cor = cor
-        b._hover = cor_hover
-        b._ativo = True
-        b._comando = comando
+        return tk.Radiobutton(
+            pai, text=texto, variable=variavel, value=valor,
+            bg=COR["superficie"], fg=COR["texto"], activebackground=COR["superficie"],
+            activeforeground=COR["texto"], selectcolor=COR["superficie"],
+            font=(self.fonte_ui, 10), anchor="w", highlightthickness=0,
+            borderwidth=0, padx=0, pady=3, cursor="hand2",
+        )
 
-        def entrar(_):
-            if b._ativo:
-                b.configure(bg=b._hover)
-
-        def sair(_):
-            if b._ativo:
-                b.configure(bg=b._cor)
-
-        def clicar(_):
-            if b._ativo:
-                b._comando()
-
-        b.bind("<Enter>", entrar)
-        b.bind("<Leave>", sair)
-        b.bind("<Button-1>", clicar)
-        return b
-
-    def _card_camera(self, pai):
+    def _card_camera(self):
         tk = self.tk
-        card = self._card(pai, 0, "Câmera", "Visão computacional com YOLO", COR["verde"])
-        self._rotulo_secao(card, "Fonte do vídeo")
-        self.fonte = Grupo("video")
-        area = tk.Frame(card, bg=COR["card"])
-        area.pack(fill="x", padx=20)
-        Opcao(area, self.fonte, "video", "Vídeo de exemplo", VIDEO_EXEMPLO, COR["verde"]).frame.pack(fill="x", pady=(0, 8))
-        Opcao(area, self.fonte, "webcam", "Webcam", "Câmera ao vivo", COR["verde"]).frame.pack(fill="x")
-        self.fonte.atualizar()
+        card = self._card(0, "Câmera", "Detecção com YOLO")
+        self.fonte = tk.StringVar(value="video")
+        area = tk.Frame(card, bg=COR["superficie"])
+        area.pack(fill="x", padx=18)
+        self._radio(area, self.fonte, "video", "Vídeo de exemplo").pack(fill="x")
+        self._radio(area, self.fonte, "webcam", "Webcam").pack(fill="x")
 
-        self._rotulo_secao(card, "O que aparece")
-        info = tk.Frame(card, bg=COR["card"])
-        info.pack(fill="x", padx=20)
-        for texto in (
-            "Detecta carros, motos, ônibus, caminhões e pessoas com o YOLOv8.",
-            "Conta os veículos que cruzam a linha virtual.",
-            "Mostra o semáforo desenhado sobre o vídeo.",
-        ):
-            linha_info = tk.Frame(info, bg=COR["card"])
-            linha_info.pack(fill="x", pady=2)
-            ponto = tk.Canvas(linha_info, width=10, height=10, bg=COR["card"], highlightthickness=0)
-            ponto.pack(side="left", padx=(2, 10), pady=(5, 0), anchor="n")
-            ponto.create_oval(1, 1, 9, 9, fill=COR["verde"], outline=COR["verde"])
-            tk.Label(linha_info, text=texto, bg=COR["card"], fg="#cbd5e1", font=(FONTE, 9),
-                     anchor="w", justify="left", wraplength=360).pack(side="left", fill="x", expand=True)
-        tk.Label(info, text="Para sair do vídeo, aperte Q ou Esc na janela.", bg=COR["card"],
-                 fg=COR["suave"], font=(FONTE, 9), anchor="w").pack(fill="x", pady=(10, 0))
+        self.botao_camera = Botao(card, "Abrir Câmera", self.abrir_camera, self.fonte_ui)
+        self.botao_camera.frame.pack(side="bottom", fill="x", padx=18, pady=(16, 18))
 
-        self.botao_camera = self._botao(card, "▶   Abrir Câmera", self.abrir_camera, COR["verde"], COR["verde_hover"])
-        self.botao_camera.pack(side="bottom", fill="x", padx=20, pady=(16, 16))
-
-    def _card_sumo(self, pai):
+    def _card_sumo(self):
         tk = self.tk
-        card = self._card(pai, 1, "Simulação SUMO", "Cruzamento com semáforo fixo ou atuado", COR["ambar"])
-        self._rotulo_secao(card, "Cenário")
-        self.cenario = Grupo(CENARIO_PADRAO)
-        area = tk.Frame(card, bg=COR["card"])
-        area.pack(fill="x", padx=20)
-        cenarios = [
-            ("desbalanceado", "Desbalanceado", "Destaca melhor o ganho do atuado"),
-            ("pico", "Pico", "Muito movimento"),
-            ("medio", "Médio", "Movimento moderado"),
-            ("madrugada", "Madrugada", "Pouco movimento"),
-        ]
-        for valor, titulo, desc in cenarios:
-            Opcao(area, self.cenario, valor, titulo, desc, COR["ambar"]).frame.pack(fill="x", pady=(0, 6))
-        self.cenario.atualizar()
+        ttk = self.ttk
+        card = self._card(1, "Simulação SUMO", "Cruzamento no sumo-gui")
+        self.card_sumo = card
 
-        self._rotulo_secao(card, "Controle")
-        self.controle = Grupo(CONTROLE_PADRAO)
-        linha = tk.Frame(card, bg=COR["card"])
-        linha.pack(fill="x", padx=20)
-        linha.columnconfigure(0, weight=1, uniform="k")
-        linha.columnconfigure(1, weight=1, uniform="k")
-        o1 = Opcao(linha, self.controle, "atuado", "Atuado", "Ajusta o verde pela fila", COR["ambar"])
-        o2 = Opcao(linha, self.controle, "fixo", "Fixo", "Verde sempre igual", COR["ambar"])
-        o1.frame.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
-        o2.frame.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
-        self.controle.atualizar()
+        self.cenario = tk.StringVar(value=CENARIO_PADRAO)
+        self.controle = tk.StringVar(value=CONTROLE_PADRAO)
 
-        self.botao_sumo = self._botao(card, "▶   Abrir SUMO", self.abrir_sumo, COR["ambar"], "#d97706", fg="#2a1a00")
-        self.botao_sumo.pack(side="bottom", fill="x", padx=20, pady=(16, 16))
+        self.resumo = tk.Label(card, text=resumo_sumo(), bg=COR["superficie"], fg=COR["texto"],
+                               font=(self.fonte_ui, 10), anchor="w")
+        self.resumo.pack(fill="x", padx=18)
+
+        self.link_personalizar = Link(card, "Personalizar cenário e controle",
+                                      self.alternar_personalizar, self.fonte_ui, COR["superficie"])
+        self.link_personalizar.label.pack(anchor="w", padx=18, pady=(6, 0))
+
+        self.painel_personalizar = tk.Frame(card, bg=COR["superficie"])
+        linha = tk.Frame(self.painel_personalizar, bg=COR["superficie"])
+        linha.pack(fill="x")
+        linha.columnconfigure(0, weight=1, uniform="p")
+        linha.columnconfigure(1, weight=1, uniform="p")
+
+        col1 = tk.Frame(linha, bg=COR["superficie"])
+        col1.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        tk.Label(col1, text="Cenário", bg=COR["superficie"], fg=COR["suave"],
+                 font=(self.fonte_ui, 9), anchor="w").pack(fill="x", pady=(0, 3))
+        self.combo_cenario = ttk.Combobox(
+            col1, state="readonly", style="Limpo.TCombobox", font=(self.fonte_ui, 9),
+            values=[NOMES_CENARIO[c] for c in CENARIOS_SUMO],
+        )
+        self.combo_cenario.current(CENARIOS_SUMO.index(CENARIO_PADRAO))
+        self.combo_cenario.pack(fill="x")
+        self.combo_cenario.bind("<<ComboboxSelected>>", self._mudou_personalizacao)
+
+        col2 = tk.Frame(linha, bg=COR["superficie"])
+        col2.grid(row=0, column=1, sticky="ew", padx=(6, 0))
+        tk.Label(col2, text="Controle", bg=COR["superficie"], fg=COR["suave"],
+                 font=(self.fonte_ui, 9), anchor="w").pack(fill="x", pady=(0, 3))
+        self.combo_controle = ttk.Combobox(
+            col2, state="readonly", style="Limpo.TCombobox", font=(self.fonte_ui, 9),
+            values=[NOMES_CONTROLE[c] for c in CONTROLES_SUMO],
+        )
+        self.combo_controle.current(CONTROLES_SUMO.index(CONTROLE_PADRAO))
+        self.combo_controle.pack(fill="x")
+        self.combo_controle.bind("<<ComboboxSelected>>", self._mudou_personalizacao)
+
+        self.botao_sumo = Botao(card, "Abrir SUMO", self.abrir_sumo, self.fonte_ui)
+        self.botao_sumo.frame.pack(side="bottom", fill="x", padx=18, pady=(16, 18))
+
+    def _log(self):
+        tk = self.tk
+        self.area_log = tk.Frame(self.corpo, bg=COR["superficie"], highlightthickness=1,
+                                 highlightbackground=COR["borda"])
+        self.log = tk.Text(self.area_log, height=8, bg=COR["log_fundo"], fg="#374151",
+                           relief="flat", font=(fonte_log(self.janela), 9), wrap="word",
+                           padx=10, pady=8, borderwidth=0, highlightthickness=0)
+        self.log.pack(fill="both", expand=True)
+        self.log.configure(state="disabled")
+
+    def _rodape(self):
+        tk = self.tk
+        self.rodape = tk.Frame(self.corpo, bg=COR["fundo"])
+        self.rodape.pack(fill="x", padx=24, pady=(14, 14))
+        self.status = tk.Label(self.rodape, text="Pronto", bg=COR["fundo"], fg=COR["suave"],
+                               font=(self.fonte_ui, 9), anchor="w")
+        self.status.pack(side="left")
+
+        self.link_log = Link(self.rodape, "Mostrar log", self.alternar_log, self.fonte_ui, COR["fundo"])
+        self.link_log.label.pack(side="right")
+
+        self.botao_parar = Botao(self.rodape, "Encerrar", self.encerrar, self.fonte_ui, primario=False)
+
+    # -- tamanho / expansões ------------------------------------------------
+
+    def _ajustar_janela(self, centralizar=False):
+        j = self.janela
+        j.update_idletasks()
+        altura = j.winfo_reqheight()
+        if centralizar:
+            x = max(0, (j.winfo_screenwidth() - LARGURA) // 2)
+            y = max(0, (j.winfo_screenheight() - altura) // 2 - 30)
+        else:
+            x, y = j.winfo_x(), j.winfo_y()
+        j.geometry(f"{LARGURA}x{altura}+{x}+{y}")
+
+    def alternar_personalizar(self):
+        self.personalizar_visivel = not self.personalizar_visivel
+        if self.personalizar_visivel:
+            self.painel_personalizar.pack(fill="x", padx=18, pady=(12, 0),
+                                          before=self.botao_sumo.frame)
+            self.link_personalizar.texto("Ocultar personalização")
+        else:
+            self.painel_personalizar.pack_forget()
+            self.link_personalizar.texto("Personalizar cenário e controle")
+        self._ajustar_janela()
+
+    def _mudou_personalizacao(self, _=None):
+        self.cenario.set(CENARIOS_SUMO[self.combo_cenario.current()])
+        self.controle.set(CONTROLES_SUMO[self.combo_controle.current()])
+        self.resumo.configure(text=resumo_sumo(self.cenario.get(), self.controle.get()))
+
+    def alternar_log(self):
+        self.mostrar_log(not self.log_visivel)
+
+    def mostrar_log(self, visivel):
+        if visivel == self.log_visivel:
+            return
+        self.log_visivel = visivel
+        if visivel:
+            self.area_log.pack(fill="both", expand=True, padx=24, pady=(16, 0), before=self.rodape)
+            self.link_log.texto("Ocultar log")
+        else:
+            self.area_log.pack_forget()
+            self.link_log.texto("Mostrar log")
+        self._ajustar_janela()
 
     # -- status / log -------------------------------------------------------
 
-    def _pintar_status(self, cor):
-        self.luz_status.delete("all")
-        self.luz_status.create_oval(2, 2, 12, 12, fill=cor, outline=cor)
-
-    def definir_status(self, texto, cor=None):
-        self.status.configure(text=texto)
-        self._pintar_status(cor or COR["verde"])
+    def definir_status(self, texto, erro=False):
+        self.status.configure(text=texto, fg=COR["erro"] if erro else COR["suave"])
 
     def escrever_log(self, texto):
         self.log.configure(state="normal")
@@ -488,48 +543,46 @@ class App:
         self.log.see("end")
         self.log.configure(state="disabled")
 
-    def _habilitar_parar(self, ativo):
-        b = self.botao_parar
-        b._ativo = ativo
-        if ativo:
-            b.configure(bg=COR["vermelho"], fg="#ffffff", cursor="hand2")
-            b._cor, b._hover = COR["vermelho"], "#dc2626"
+    def _mostrar_parar(self, visivel):
+        if visivel:
+            self.botao_parar.frame.pack(side="right", padx=(0, 16), before=self.link_log.label)
         else:
-            b.configure(bg=COR["borda"], fg=COR["suave"], cursor="arrow")
-            b._cor, b._hover = COR["borda"], COR["borda"]
+            self.botao_parar.frame.pack_forget()
 
     # -- execução -----------------------------------------------------------
 
     def _ocupado(self):
         if self.processo is not None and self.processo.poll() is None:
-            self.escrever_log(f"Já existe um processo rodando ({self.nome_processo}). Encerre antes de abrir outro.")
+            self.definir_status(f"{self.nome_processo} ainda está rodando. Encerre antes de abrir outro.", erro=True)
             return True
         return False
+
+    def _erro(self, texto, problemas):
+        self.definir_status(texto, erro=True)
+        for p in problemas:
+            self.escrever_log(p)
+        self.mostrar_log(True)
 
     def abrir_camera(self):
         if self._ocupado():
             return
-        fonte = self.fonte.valor
+        fonte = self.fonte.get()
         problemas = verificar_camera(RAIZ, fonte)
         if problemas:
-            self.definir_status("Não foi possível abrir a Câmera", COR["vermelho"])
-            for p in problemas:
-                self.escrever_log(p)
+            self._erro("Não foi possível abrir a Câmera", problemas)
             return
         nome = "Vídeo de exemplo" if fonte == "video" else "Webcam"
-        self._iniciar(comando_camera(fonte), "Câmera", f"Rodando Câmera... ({nome})")
+        self._iniciar(comando_camera(fonte), "Câmera", f"Rodando Câmera ({nome})")
 
     def abrir_sumo(self):
         if self._ocupado():
             return
         problemas = verificar_sumo(RAIZ)
         if problemas:
-            self.definir_status("Não foi possível abrir o SUMO", COR["vermelho"])
-            for p in problemas:
-                self.escrever_log(p)
+            self._erro("Não foi possível abrir o SUMO", problemas)
             return
-        cen, ctrl = self.cenario.valor, self.controle.valor
-        self._iniciar(comando_sumo(cen, ctrl), "SUMO", f"Rodando SUMO... ({cen}, {ctrl})")
+        cen, ctrl = self.cenario.get(), self.controle.get()
+        self._iniciar(comando_sumo(cen, ctrl), "SUMO", f"Rodando SUMO ({cen}, {ctrl})")
 
     def _iniciar(self, comando, nome, status):
         ambiente = dict(os.environ)
@@ -545,16 +598,15 @@ class App:
                 errors="replace", **extras,
             )
         except OSError as erro:
-            self.definir_status("Erro ao iniciar", COR["vermelho"])
-            self.escrever_log(f"Não consegui iniciar o {nome}: {erro}")
+            self._erro("Erro ao iniciar", [f"Não consegui iniciar o {nome}: {erro}"])
             return
         self.nome_processo = nome
         self.saida_atual = []
         self.encerrado_pelo_usuario = False
         mostrado = " ".join(Path(c).name if i == 0 else c for i, c in enumerate(comando))
         self.escrever_log(f"> {mostrado}")
-        self.definir_status(status, COR["ambar"])
-        self._habilitar_parar(True)
+        self.definir_status(status)
+        self._mostrar_parar(True)
         threading.Thread(target=self._ler_saida, args=(self.processo,), daemon=True).start()
 
     def _ler_saida(self, processo):
@@ -584,16 +636,17 @@ class App:
     def _terminou(self, codigo):
         nome = self.nome_processo or "Processo"
         if self.encerrado_pelo_usuario:
-            self.definir_status("Pronto", COR["verde"])
+            self.definir_status("Pronto")
             self.escrever_log(f"{nome} encerrada pelo usuário." if nome == "Câmera" else f"{nome} encerrado pelo usuário.")
         elif codigo == 0:
-            self.definir_status("Pronto", COR["verde"])
+            self.definir_status("Pronto")
             self.escrever_log(mensagem_fim(nome, 0))
         else:
-            self.definir_status(f"{nome} encerrou com erro", COR["vermelho"])
+            self.definir_status(f"{nome} encerrou com erro", erro=True)
             self.escrever_log(mensagem_fim(nome, codigo, "".join(self.saida_atual)))
+            self.mostrar_log(True)
         self.processo = None
-        self._habilitar_parar(False)
+        self._mostrar_parar(False)
 
     def encerrar(self):
         if self.processo is None or self.processo.poll() is not None:

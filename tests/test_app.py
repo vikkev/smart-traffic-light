@@ -146,3 +146,13 @@ def test_atalho_unico_no_windows():
     dados = (raiz / "iniciar.bat").read_bytes()
     assert b"app.py" in dados
     assert b"\r\n" in dados
+
+
+def test_resumo_sumo_padrao():
+    assert app.resumo_sumo() == "Cenário desbalanceado · Controle atuado"
+    assert app.resumo_sumo("pico", "fixo") == "Cenário pico · Controle fixo"
+
+
+def test_nomes_dos_seletores_cobrem_todas_as_opcoes():
+    assert set(app.NOMES_CENARIO) == set(app.CENARIOS_SUMO)
+    assert set(app.NOMES_CONTROLE) == set(app.CONTROLES_SUMO)
