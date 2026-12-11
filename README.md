@@ -330,22 +330,25 @@ python -m simulacao.demo --cenario medio --controle atuado --duracao 600 --atras
 
 `experimentos` roda os quatro cenários e a ponte da visão, nos dois controladores, sem janela. `demo` abre o sumo-gui.
 
-### Atalho no Windows
+### Atalhos no Windows
 
-Na pasta do projeto, dois cliques em `abrir-sumo.bat` abrem o sumo-gui no cenário **desbalanceado** com controle **atuado** (o maior contraste com o plano fixo). `abrir-sumo-fixo.bat` repete o cenário com controle **fixo**, para comparar no palco. O script entra sozinho na pasta dele, então também funciona se for chamado de outro diretório.
+São só dois arquivos, na pasta do projeto. Dois cliques bastam:
 
-Ele usa o `.venv` que já existir (o `python.exe` de `.venv\Scripts`) e cria o ambiente se faltar. Se o SUMO ainda não estiver nesse ambiente, instala com `python -m pip` (sem chamar `pip.exe`). Se o script já tiver instalado e o `requirements.txt` mudar depois, instala de novo. Na primeira vez isso pode demorar — vale testar antes da apresentação.
+- `iniciar-camera.bat` abre a câmera (`main.py`). Ele pergunta se usa o vídeo de exemplo (`samples/semaforo.mp4`, o padrão ao apertar Enter) ou a webcam.
+- `iniciar-sumo.bat` abre o sumo-gui. Ele pergunta o cenário (madrugada, médio, pico ou desbalanceado) e o controle (fixo ou atuado). Apertando Enter nas duas perguntas, roda o **desbalanceado** com controle **atuado**, que é o maior contraste com o plano fixo. Para comparar, abra de novo e escolha o mesmo cenário com controle **fixo**.
 
-Argumentos a mais são os do demo e substituem o padrão (vale o último de cada opção):
+Os dois entram sozinhos na pasta deles, então também funcionam se forem chamados de outro diretório. Eles procuram o Python no `.venv` (ou `venv`) do projeto, depois no `py` e depois no `python`. Se faltar o Python, o SUMO ou alguma biblioteca, aparece uma mensagem dizendo o que instalar. No fim a janela fica aberta até apertar uma tecla.
+
+Argumentos a mais pulam o menu e vão direto para o programa:
 
 ```bat
-abrir-sumo.bat
-abrir-sumo.bat --cenario pico
-abrir-sumo.bat --cenario medio --duracao 600
-abrir-sumo-fixo.bat --cenario madrugada
+iniciar-camera.bat --mode camera
+iniciar-camera.bat --source samples/teste_curto.mp4
+iniciar-sumo.bat --cenario desbalanceado --controle fixo
+iniciar-sumo.bat --cenario pico --duracao 600
 ```
 
-No PowerShell: `.\abrir-sumo.ps1` e `.\abrir-sumo-fixo.ps1`, com `-Cenario`, `-Controle`, `-Duracao`, `-Atraso`, `-DemandaVisao` e `-Semente`. Se a política de execução bloquear o `.ps1`, use o `.bat`.
+No `iniciar-sumo.bat`, os argumentos substituem o padrão (vale o último de cada opção).
 
 ### Ponte com a visão
 

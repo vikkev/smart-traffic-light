@@ -210,11 +210,26 @@ def extrair_deteccoes(results):
     return list(zip(caixas[:, 0], caixas[:, 1], caixas[:, 2], caixas[:, 3], ids, classes))
 
 
-def atualizar_contagem(deteccoes, linha_px, estado_anterior, contagem):
+MARGEM_CRUZAMENTO_PX = 16.0
+
+
+def distancia_assinada(px, py, p1, p2):
+    """Distância do ponto até a reta p1→p2, com sinal (negativo de um lado, positivo do outro)."""
+    x1, y1 = p1
+    x2, y2 = p2
+    comp = math.hypot(x2 - x1, y2 - y1) or 1.0
+    return ((x2 - x1) * (py - y1) - (y2 - y1) * (px - x1)) / comp
+
+
+def atualizar_contagem(deteccoes, linha_px, estado_anterior, contagem, margem=MARGEM_CRUZAMENTO_PX):
     """Conta cruzamento do pé da bbox (mid_x, y2) pelo segmento linha_px.
 
     linha_px: ((x1,y1),(x2,y2)) em pixels. Aceita também y escalar legado
     (converte para segmento horizontal infinito em x via âncora só em y).
+
+    Perto da linha (menos de margem pixels) o lado não muda. Assim, quando o
+    pé da caixa treme em cima da linha, ou alguém anda ao longo dela, o mesmo
+    objeto não é contado várias vezes. O lado guardado é o último lado firme.
     """
     if isinstance(linha_px, (int, float)):
         # Compat: y fixo → compara só ancora_y (testes antigos / fallback).
@@ -223,8 +238,10 @@ def atualizar_contagem(deteccoes, linha_px, estado_anterior, contagem):
             nome = ID_PARA_NOME.get(id_classe)
             if nome is None:
                 continue
-            ancora_y = y2
-            lado_atual = -1 if ancora_y < y_linha else 1
+            dist = y2 - y_linha
+            if abs(dist) < margem and id_rastreio in estado_anterior:
+                continue
+            lado_atual = -1 if dist < 0 else 1
             lado_anterior = estado_anterior.get(id_rastreio)
             if lado_anterior is not None and lado_atual != lado_anterior:
                 contagem[nome] = contagem.get(nome, 0) + 1
@@ -238,7 +255,10 @@ def atualizar_contagem(deteccoes, linha_px, estado_anterior, contagem):
             continue
         # Pé da bbox: mid_x, y2 — centro sobe com braço e gera falso cruzamento.
         mid_x = 0.5 * (x1 + x2)
-        lado_atual = lado_da_linha(mid_x, y2, p1, p2)
+        dist = distancia_assinada(mid_x, y2, p1, p2)
+        if abs(dist) < margem and id_rastreio in estado_anterior:
+            continue
+        lado_atual = -1 if dist < 0 else 1
         lado_anterior = estado_anterior.get(id_rastreio)
         if lado_anterior is not None and lado_atual != lado_anterior:
             contagem[nome] = contagem.get(nome, 0) + 1
