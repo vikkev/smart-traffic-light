@@ -334,8 +334,8 @@ python -m simulacao.demo --cenario medio --controle atuado --duracao 600 --atras
 
 É só um arquivo, na pasta do projeto. Dois cliques em `iniciar.bat` abrem o painel **Semáforo Inteligente** (`app.py`), uma janela onde você escolhe o que mostrar:
 
-- **Câmera** (visão com YOLO, `main.py`): escolha o **Vídeo de exemplo** (`samples/semaforo.mp4`, já vem marcado) ou a **Webcam** e clique em **Abrir Câmera**.
-- **Simulação SUMO** (`python -m simulacao.demo`): clique em **Abrir SUMO** para rodar direto o padrão, cenário **desbalanceado** com controle **atuado**, que é o maior contraste com o plano fixo. Para comparar com o controle **fixo** ou usar outro cenário (pico, médio ou madrugada), clique em **Personalizar cenário e controle**.
+- **Câmera** (visão com YOLO, `main.py`): escolha o **Vídeo de exemplo** (`samples/semaforo.mp4`, já vem marcado) ou a **Webcam** e clique em **Abrir**.
+- **Simulação SUMO** (`python -m simulacao.demo`): clique em **Abrir** no cartão SUMO para rodar direto o padrão, cenário **desbalanceado** com controle **atuado**, que é o maior contraste com o plano fixo. Para comparar com o controle **fixo** ou usar outro cenário (pico, médio ou madrugada), clique na engrenagem do cartão SUMO.
 
 Na parte de baixo, o painel mostra o status (Pronto, Rodando Câmera, Rodando SUMO). O botão **Encerrar** aparece enquanto algo está rodando e fecha o programa. **Ver saída** abre a saída do programa, e o log também abre sozinho se der erro. Se faltar o YOLO (`ultralytics`), o OpenCV, o SUMO ou o `sumo-gui`, o painel avisa e mostra o comando para instalar.
 

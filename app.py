@@ -33,7 +33,7 @@ CONTROLES_SUMO = ("atuado", "fixo")
 CENARIO_PADRAO = "desbalanceado"
 CONTROLE_PADRAO = "atuado"
 
-TAMANHO_JANELA = (700, 440)
+TAMANHO_JANELA = (680, 414)
 ESPERA_FECHAMENTO_S = 1.5
 
 
@@ -476,8 +476,20 @@ class Handler(BaseHTTPRequestHandler):
         elif caminho == "/api/status":
             self.painel.janela_ativa()
             self._responder(200, self.painel.estado())
+        elif caminho == "/favicon.ico":
+            self._servir_asset("favicon.png")
+        elif caminho.startswith("/assets/"):
+            self._servir_asset(caminho[len("/assets/"):])
         else:
             self._responder(404, {"ok": False, "error": "Não encontrado"})
+
+    def _servir_asset(self, nome):
+        arquivo = caminho_asset(nome)
+        if arquivo is None:
+            self._responder(404, {"ok": False, "error": "Não encontrado"})
+            return
+        tipo = TIPOS_ASSET.get(arquivo.suffix.lower(), "application/octet-stream")
+        self._responder(200, arquivo.read_bytes(), tipo)
 
     def do_POST(self):
         caminho = self.path.split("?", 1)[0]
@@ -499,6 +511,35 @@ class Handler(BaseHTTPRequestHandler):
         self._responder(200 if resultado.get("ok") else 409, resultado)
 
 
+TIPOS_ASSET = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".svg": "image/svg+xml",
+    ".ico": "image/x-icon",
+    ".webp": "image/webp",
+}
+PASTA_ASSETS = RAIZ / "assets"
+
+
+def caminho_asset(nome, pasta=None):
+    """Caminho seguro de um arquivo dentro de assets/. Devolve None se inválido ou inexistente."""
+    from urllib.parse import unquote
+
+    pasta = Path(pasta or PASTA_ASSETS).resolve()
+    nome = unquote(nome or "")
+    if not nome or "\\" in nome or nome.startswith("/"):
+        return None
+    alvo = (pasta / nome).resolve()
+    try:
+        alvo.relative_to(pasta)
+    except ValueError:
+        return None
+    if not alvo.is_file() or alvo.suffix.lower() not in TIPOS_ASSET:
+        return None
+    return alvo
+
+
 def criar_servidor(porta=0, painel=None):
     painel = painel or Painel()
     handler = type("HandlerDoPainel", (Handler,), {"painel": painel})
@@ -518,6 +559,7 @@ PAGINA = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Semáforo Inteligente</title>
+<link rel="icon" type="image/png" href="/assets/favicon.png">
 <style>
   :root {
     --fundo: #f3f4f6;
@@ -526,9 +568,8 @@ PAGINA = r"""<!doctype html>
     --borda-forte: rgba(15, 23, 42, 0.14);
     --texto: #111827;
     --suave: #6b7280;
-    --suave2: #9ca3af;
-    --botao: #111827;
-    --botao-hover: #1f2937;
+    --botao: #18181b;
+    --botao-hover: #27272a;
     --verde: #16a34a;
     --vermelho: #dc2626;
   }
@@ -550,15 +591,15 @@ PAGINA = r"""<!doctype html>
     min-height: 0;
     display: flex;
     flex-direction: column;
-    padding: 22px 24px 0;
+    padding: 18px 20px 18px;
     overflow-y: auto;
   }
-  header { margin: 0 2px 16px; }
-  h1 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -0.01em; }
-  header p { margin: 3px 0 0; color: var(--suave); font-size: 13px; }
+  header { display: flex; align-items: center; gap: 10px; margin: 0 2px 14px; }
+  header img { width: 30px; height: 30px; border-radius: 8px; display: block; }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 
   .cards {
-    flex: 1 0 auto;
+    flex: 0 0 auto;
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 14px;
@@ -568,32 +609,39 @@ PAGINA = r"""<!doctype html>
     border: 1px solid var(--borda);
     border-radius: 16px;
     box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
-    padding: 18px;
+    padding: 10px 10px 12px;
     display: flex;
     flex-direction: column;
+    position: relative;
     min-height: 0;
-    overflow: auto;
   }
-  .card-topo { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
-  .icone {
-    width: 34px; height: 34px; border-radius: 10px;
+  .foto {
+    width: 100%;
+    aspect-ratio: 16 / 10;
+    object-fit: cover;
+    flex: 0 1 auto;
+    min-height: 0;
+    transition: height .2s ease;
+    border-radius: 10px;
+    display: block;
     background: #f3f4f6;
-    display: grid; place-items: center; flex: none;
   }
-  .icone svg { width: 18px; height: 18px; stroke: #374151; stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .linha {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 8px; padding: 12px 6px 12px;
+    min-height: 52px;
+  }
   h2 { margin: 0; font-size: 15px; font-weight: 600; }
-  .card-topo small { display: block; color: var(--suave); font-size: 12.5px; margin-top: 1px; }
 
   .segmento {
-    display: grid; grid-template-columns: 1fr 1fr;
+    display: inline-grid; grid-template-columns: 1fr 1fr;
     background: #f3f4f6; border-radius: 999px; padding: 3px; gap: 2px;
   }
   .segmento button {
     border: 0; background: transparent; color: var(--suave);
-    font: inherit; font-size: 13px; font-weight: 500;
-    padding: 7px 8px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 12.5px; font-weight: 500;
+    padding: 4px 12px; border-radius: 999px; cursor: pointer;
     transition: background .15s, color .15s, box-shadow .15s;
-    white-space: nowrap;
   }
   .segmento button:hover { color: var(--texto); }
   .segmento button[aria-checked="true"] {
@@ -601,73 +649,66 @@ PAGINA = r"""<!doctype html>
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.10), 0 0 0 1px rgba(15, 23, 42, 0.04);
   }
 
-  .resumo { font-size: 13.5px; color: var(--texto); }
-  .resumo span { color: var(--suave); padding: 0 2px; }
-  .link {
-    align-self: flex-start; margin-top: 8px;
-    border: 0; background: none; padding: 0;
-    font: inherit; font-size: 12.5px; color: var(--suave);
-    cursor: pointer; transition: color .15s;
+  .icone-botao {
+    width: 30px; height: 30px; border: 0; border-radius: 8px;
+    background: transparent; display: grid; place-items: center;
+    cursor: pointer; transition: background .15s;
   }
-  .link:hover { color: var(--texto); text-decoration: underline; text-underline-offset: 3px; }
+  .icone-botao:hover, .icone-botao[aria-expanded="true"] { background: #f3f4f6; }
+  .icone-botao svg { width: 17px; height: 17px; stroke: var(--suave); stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .icone-botao:hover svg, .icone-botao[aria-expanded="true"] svg { stroke: var(--texto); }
 
-  .personalizar {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
-    overflow: hidden; max-height: 0; opacity: 0; margin-top: 0;
-    transition: max-height .22s ease, opacity .2s ease, margin-top .22s ease;
+  .acao {
+    margin: 0 2px;
+    border: 0; border-radius: 10px; background: var(--botao); color: #fff;
+    font: inherit; font-size: 13.5px; font-weight: 500;
+    padding: 9px 14px; cursor: pointer;
+    transition: background .15s, transform .05s;
   }
-  .personalizar.aberto { max-height: 90px; opacity: 1; margin-top: 12px; }
+  .acao:hover { background: var(--botao-hover); }
+  .acao:active { transform: translateY(1px); }
+  .acao:focus-visible, .segmento button:focus-visible, .icone-botao:focus-visible, .discreto:focus-visible, .link:focus-visible {
+    outline: 2px solid rgba(17, 24, 39, 0.35); outline-offset: 2px;
+  }
+
+  .popover {
+    position: absolute; bottom: 58px; right: 10px;
+    width: 230px;
+    background: #fff; border: 1px solid var(--borda-forte); border-radius: 12px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+    padding: 12px;
+    display: grid; gap: 10px;
+    opacity: 0; transform: translateY(-4px) scale(.98); pointer-events: none;
+    transition: opacity .15s ease, transform .15s ease;
+    z-index: 5;
+  }
+  .popover.aberto { opacity: 1; transform: none; pointer-events: auto; }
   .campo label { display: block; font-size: 12px; color: var(--suave); margin-bottom: 4px; }
   select {
     width: 100%; appearance: none; -webkit-appearance: none;
     font: inherit; font-size: 13px; color: var(--texto);
     background: #fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>") no-repeat right 9px center;
     border: 1px solid var(--borda-forte); border-radius: 9px;
-    padding: 7px 28px 7px 10px; cursor: pointer; outline: none;
-    transition: border-color .15s, box-shadow .15s;
+    padding: 6px 28px 6px 10px; cursor: pointer; outline: none;
   }
-  select:hover { border-color: rgba(15, 23, 42, 0.24); }
   select:focus-visible { border-color: #6b7280; box-shadow: 0 0 0 3px rgba(17, 24, 39, 0.08); }
 
-  .espaco { flex: 1; min-height: 14px; }
-  .acao {
-    border: 0; border-radius: 10px; background: var(--botao); color: #fff;
-    font: inherit; font-size: 13.5px; font-weight: 500;
-    padding: 10px 14px; cursor: pointer;
-    transition: background .15s, transform .05s;
-  }
-  .acao:hover { background: var(--botao-hover); }
-  .acao:active { transform: translateY(1px); }
-  .acao:focus-visible, .segmento button:focus-visible, .link:focus-visible, .discreto:focus-visible {
-    outline: 2px solid rgba(17, 24, 39, 0.35); outline-offset: 2px;
-  }
-
-  .saida {
-    max-height: 0; opacity: 0; overflow: hidden;
-    transition: max-height .22s ease, opacity .2s ease, margin-top .22s ease;
-    margin-top: 0;
-  }
-  .saida.aberta { max-height: 150px; opacity: 1; margin-top: 14px; }
-  .saida pre {
-    margin: 0; height: 132px; overflow: auto;
+  .rodape {
+    display: none;
+    position: fixed; left: 20px; right: 20px; bottom: 14px; z-index: 4;
+    align-items: center; justify-content: space-between; gap: 12px;
+    padding: 9px 12px 9px 14px;
     background: #fff; border: 1px solid var(--borda); border-radius: 12px;
-    padding: 10px 12px;
-    font-family: "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
-    font-size: 12px; line-height: 1.5; color: #374151;
-    white-space: pre-wrap; word-break: break-word;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
   }
-
-  footer {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 12px 26px 14px; gap: 12px;
-  }
-  .status { display: flex; align-items: center; gap: 8px; color: var(--suave); font-size: 13px; min-width: 0; }
+  .rodape.visivel { display: flex; }
+  .status { display: flex; align-items: center; gap: 8px; color: #374151; font-size: 13px; min-width: 0; }
   .status span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .ponto { width: 8px; height: 8px; border-radius: 50%; background: #c4c9d1; flex: none; transition: background .2s; }
-  .ponto.rodando { background: var(--verde); box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14); }
-  .ponto.erro { background: var(--vermelho); box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12); }
-  .status.erro { color: var(--vermelho); }
-  .acoes-rodape { display: flex; align-items: center; gap: 6px; flex: none; }
+  .ponto { width: 8px; height: 8px; border-radius: 50%; background: var(--verde); box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.14); flex: none; }
+  .rodape.erro { background: #fef2f2; border-color: #fecaca; }
+  .rodape.erro .ponto { background: var(--vermelho); box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.12); }
+  .rodape.erro .status { color: #991b1b; }
+  .acoes-rodape { display: flex; align-items: center; gap: 4px; flex: none; }
   .discreto {
     border: 0; background: transparent; border-radius: 8px;
     font: inherit; font-size: 12.5px; color: var(--suave);
@@ -676,42 +717,58 @@ PAGINA = r"""<!doctype html>
   .discreto:hover { background: rgba(15, 23, 42, 0.06); color: var(--texto); }
   .discreto.parar { color: #b91c1c; background: #fef2f2; }
   .discreto.parar:hover { background: #fee2e2; color: #991b1b; }
+  .rodape.erro .discreto.parar { background: #fee2e2; }
+
+  body.com-status .foto { aspect-ratio: auto; height: 150px; }
+  body.com-status.com-saida .foto { height: 64px; }
+
+  .saida {
+    display: none;
+    position: fixed; left: 20px; right: 20px; bottom: 62px; z-index: 4;
+  }
+  .saida.aberta { display: block; }
+  .saida pre {
+    margin: 0; max-height: 120px; overflow: auto;
+    background: #fff; border: 1px solid var(--borda); border-radius: 12px;
+    padding: 10px 12px;
+    font-family: "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace;
+    font-size: 12px; line-height: 1.5; color: #374151;
+    white-space: pre-wrap; word-break: break-word;
+  }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
   <header>
+    <img src="/assets/app-icon.png" alt="">
     <h1>Semáforo Inteligente</h1>
-    <p>Escolha o que deseja abrir.</p>
   </header>
 
   <section class="cards">
     <div class="card">
-      <div class="card-topo">
-        <div class="icone">
-          <svg viewBox="0 0 24 24"><path d="M14.5 4h-5L7.5 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3.5z"/><circle cx="12" cy="13" r="3.5"/></svg>
+      <img class="foto" src="/assets/preview-camera.jpg" alt="Câmera com detecção YOLO">
+      <div class="linha">
+        <h2>Câmera</h2>
+        <div class="segmento" role="radiogroup" aria-label="Fonte do vídeo">
+          <button role="radio" aria-checked="true" data-modo="demo">Vídeo</button>
+          <button role="radio" aria-checked="false" data-modo="webcam">Webcam</button>
         </div>
-        <div><h2>Câmera</h2><small>Detecção com YOLO</small></div>
       </div>
-      <div class="segmento" role="radiogroup" aria-label="Fonte do vídeo">
-        <button role="radio" aria-checked="true" data-modo="demo">Vídeo de exemplo</button>
-        <button role="radio" aria-checked="false" data-modo="webcam">Webcam</button>
-      </div>
-      <div class="espaco"></div>
-      <button class="acao" id="abrir-camera">Abrir câmera</button>
+      <button class="acao" id="abrir-camera">Abrir</button>
     </div>
 
     <div class="card">
-      <div class="card-topo">
-        <div class="icone">
-          <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9.5 3v18M14.5 3v18M3 9.5h18M3 14.5h18"/></svg>
-        </div>
-        <div><h2>Simulação SUMO</h2><small>Cruzamento no sumo-gui</small></div>
+      <img class="foto" src="/assets/preview-sumo.jpg" alt="Cruzamento no SUMO">
+      <div class="linha">
+        <h2>SUMO</h2>
+        <button class="icone-botao" id="engrenagem" aria-label="Cenário e controle" aria-expanded="false" title="Cenário e controle">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
       </div>
-      <div class="resumo" id="resumo">Desbalanceado <span>·</span> Controle atuado</div>
-      <button class="link" id="personalizar" aria-expanded="false">Personalizar cenário e controle</button>
-      <div class="personalizar" id="painel-personalizar">
+      <button class="acao" id="abrir-sumo">Abrir</button>
+
+      <div class="popover" id="popover" role="dialog" aria-label="Cenário e controle">
         <div class="campo">
           <label for="cenario">Cenário</label>
           <select id="cenario">
@@ -729,28 +786,23 @@ PAGINA = r"""<!doctype html>
           </select>
         </div>
       </div>
-      <div class="espaco"></div>
-      <button class="acao" id="abrir-sumo">Abrir SUMO</button>
     </div>
   </section>
 
+  <div class="rodape" id="rodape">
+    <div class="status"><i class="ponto"></i><span id="status-texto"></span></div>
+    <div class="acoes-rodape">
+      <button class="discreto" id="ver-saida" hidden>Ver saída</button>
+      <button class="discreto parar" id="encerrar" hidden>Encerrar</button>
+    </div>
+  </div>
   <div class="saida" id="saida"><pre id="log"></pre></div>
 </main>
-
-<footer>
-  <div class="status" id="status"><i class="ponto" id="ponto"></i><span id="status-texto">Pronto</span></div>
-  <div class="acoes-rodape">
-    <button class="discreto parar" id="encerrar" hidden>Encerrar</button>
-    <button class="discreto" id="ver-saida" aria-expanded="false">Ver saída</button>
-  </div>
-</footer>
 
 <script>
 (function () {
   var modo = "demo";
   var saidaAberta = false;
-  var saidaManual = false;
-  var ultimoErro = false;
   var totalLogs = -1;
 
   var $ = function (id) { return document.getElementById(id); };
@@ -771,42 +823,31 @@ PAGINA = r"""<!doctype html>
     }).then(function (r) { return r.json(); }).catch(function () { return { ok: false }; });
   }
 
-  function nomeCenario(v) {
-    return { desbalanceado: "Desbalanceado", pico: "Pico", medio: "Médio", madrugada: "Madrugada" }[v] || v;
+  function abrirPopover(abrir) {
+    $("popover").classList.toggle("aberto", abrir);
+    $("engrenagem").setAttribute("aria-expanded", abrir ? "true" : "false");
   }
-  function nomeControle(v) { return v === "fixo" ? "Fixo" : "Atuado"; }
-
-  function atualizarResumo() {
-    $("resumo").innerHTML = "";
-    $("resumo").appendChild(document.createTextNode(nomeCenario($("cenario").value) + " "));
-    var s = document.createElement("span"); s.textContent = "·";
-    $("resumo").appendChild(s);
-    $("resumo").appendChild(document.createTextNode(" Controle " + $("controle").value));
-  }
-  $("cenario").addEventListener("change", atualizarResumo);
-  $("controle").addEventListener("change", atualizarResumo);
-
-  $("personalizar").addEventListener("click", function () {
-    var aberto = $("painel-personalizar").classList.toggle("aberto");
-    this.setAttribute("aria-expanded", aberto ? "true" : "false");
-    this.textContent = aberto ? "Ocultar personalização" : "Personalizar cenário e controle";
+  $("engrenagem").addEventListener("click", function (e) {
+    e.stopPropagation();
+    abrirPopover(!$("popover").classList.contains("aberto"));
   });
+  $("popover").addEventListener("click", function (e) { e.stopPropagation(); });
+  document.addEventListener("click", function () { abrirPopover(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") abrirPopover(false); });
 
   function definirSaida(abrir) {
     saidaAberta = abrir;
     $("saida").classList.toggle("aberta", abrir);
+    document.body.classList.toggle("com-saida", abrir);
     $("ver-saida").textContent = abrir ? "Ocultar saída" : "Ver saída";
-    $("ver-saida").setAttribute("aria-expanded", abrir ? "true" : "false");
   }
-  $("ver-saida").addEventListener("click", function () {
-    saidaManual = true;
-    definirSaida(!saidaAberta);
-  });
+  $("ver-saida").addEventListener("click", function () { definirSaida(!saidaAberta); });
 
   $("abrir-camera").addEventListener("click", function () {
     post("/api/camera", { modo: modo }).then(atualizar);
   });
   $("abrir-sumo").addEventListener("click", function () {
+    abrirPopover(false);
     post("/api/sumo", { cenario: $("cenario").value, controle: $("controle").value }).then(atualizar);
   });
   $("encerrar").addEventListener("click", function () {
@@ -814,28 +855,30 @@ PAGINA = r"""<!doctype html>
   });
 
   function aplicar(e) {
-    $("status-texto").textContent = e.status_text;
-    $("ponto").className = "ponto" + (e.error ? " erro" : (e.running ? " rodando" : ""));
-    $("status").className = "status" + (e.error ? " erro" : "");
+    var mostrar = e.running || e.error;
+    document.body.classList.toggle("com-status", !!mostrar);
+    $("rodape").classList.toggle("visivel", mostrar);
+    $("rodape").classList.toggle("erro", !!e.error);
+    $("status-texto").textContent = (!e.error && e.running)
+      ? (e.kind === "camera" ? "Rodando Câmera..." : "Rodando SUMO...")
+      : e.status_text;
     $("encerrar").hidden = !e.running;
+    $("ver-saida").hidden = !e.error;
+    if (!e.error && saidaAberta) definirSaida(false);
 
     if (e.logs.length !== totalLogs) {
       totalLogs = e.logs.length;
       var log = $("log");
-      log.textContent = e.logs.length ? e.logs.join("\n") : "Nada foi executado ainda.";
+      log.textContent = e.logs.join("\n");
       log.scrollTop = log.scrollHeight;
     }
-    if (e.error && !ultimoErro && !saidaAberta) definirSaida(true);
-    ultimoErro = e.error;
   }
 
   function atualizar() {
     return fetch("/api/status", { cache: "no-store" })
       .then(function (r) { return r.json(); })
       .then(aplicar)
-      .catch(function () {
-        $("status-texto").textContent = "Sem conexão com o painel";
-      });
+      .catch(function () {});
   }
 
   atualizar();

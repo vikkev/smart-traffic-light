@@ -195,7 +195,7 @@ def test_rota_pagina_inicial():
         codigo, corpo = _pedir(s.base + "/")
         assert codigo == 200
         assert "Semáforo Inteligente" in corpo
-        assert "Abrir SUMO" in corpo
+        assert "preview-sumo.jpg" in corpo
         assert "http://" not in corpo.replace("http://www.w3.org", "")  # sem CDN externo
 
 
@@ -324,3 +324,46 @@ def test_comando_navegador_modo_app():
     assert cmd[1] == "--app=http://127.0.0.1:5000/"
     assert cmd[2].startswith("--window-size=")
     assert not any(c.startswith("--user-data-dir") for c in cmd)
+
+
+def test_rota_assets_imagens():
+    with ServidorTeste() as s:
+        for nome, tipo in (("app-icon.png", "image/png"), ("favicon.png", "image/png"),
+                           ("preview-camera.jpg", "image/jpeg"), ("preview-sumo.jpg", "image/jpeg")):
+            req = urllib.request.Request(s.base + "/assets/" + nome)
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                assert resp.status == 200
+                assert resp.headers["Content-Type"] == tipo
+                assert len(resp.read()) > 500
+        with urllib.request.urlopen(s.base + "/favicon.ico", timeout=10) as resp:
+            assert resp.status == 200
+            assert resp.headers["Content-Type"] == "image/png"
+
+
+def test_rota_assets_bloqueia_path_traversal():
+    with ServidorTeste() as s:
+        for caminho in ("/assets/../app.py", "/assets/..%2fapp.py", "/assets/%2e%2e/app.py",
+                        "/assets/..%5capp.py", "/assets/nada.png", "/assets/"):
+            codigo, corpo = _pedir(s.base + caminho)
+            assert codigo == 404, caminho
+            assert "Semáforo Inteligente - painel" not in corpo
+
+
+def test_caminho_asset_seguro(tmp_path):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "assets" / "a.png").write_bytes(b"x")
+    (tmp_path / "segredo.txt").write_text("x")
+    pasta = tmp_path / "assets"
+    assert app.caminho_asset("a.png", pasta) == (pasta / "a.png").resolve()
+    assert app.caminho_asset("../segredo.txt", pasta) is None
+    assert app.caminho_asset("../segredo.png", pasta) is None
+    assert app.caminho_asset("a.txt", pasta) is None
+
+
+def test_pagina_enxuta_com_imagens():
+    assert "/assets/app-icon.png" in app.PAGINA
+    assert "/assets/preview-camera.jpg" in app.PAGINA
+    assert "/assets/preview-sumo.jpg" in app.PAGINA
+    assert 'rel="icon"' in app.PAGINA
+    assert "Escolha o que deseja abrir" not in app.PAGINA
+    assert "Personalizar cenário e controle" not in app.PAGINA
