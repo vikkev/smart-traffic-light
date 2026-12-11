@@ -332,23 +332,28 @@ python -m simulacao.demo --cenario medio --controle atuado --duracao 600 --atras
 
 ### Atalhos no Windows
 
-São só dois arquivos, na pasta do projeto. Dois cliques bastam:
+É só um arquivo, na pasta do projeto. Dois cliques em `iniciar.bat` abrem o painel **Semáforo Inteligente** (`app.py`), uma janela onde você escolhe o que mostrar:
 
-- `iniciar-camera.bat` abre a câmera (`main.py`). Ele pergunta se usa o vídeo de exemplo (`samples/semaforo.mp4`, o padrão ao apertar Enter) ou a webcam.
-- `iniciar-sumo.bat` abre o sumo-gui. Ele pergunta o cenário (madrugada, médio, pico ou desbalanceado) e o controle (fixo ou atuado). Apertando Enter nas duas perguntas, roda o **desbalanceado** com controle **atuado**, que é o maior contraste com o plano fixo. Para comparar, abra de novo e escolha o mesmo cenário com controle **fixo**.
+- **Câmera** (visão com YOLO, `main.py`): escolha o **Vídeo de exemplo** (`samples/semaforo.mp4`, já vem marcado) ou a **Webcam** e clique em **Abrir Câmera**.
+- **Simulação SUMO** (`python -m simulacao.demo`): escolha o cenário (desbalanceado, pico, médio ou madrugada) e o controle (atuado ou fixo) e clique em **Abrir SUMO**. Já vem marcado o **desbalanceado** com controle **atuado**, que é o maior contraste com o plano fixo. Para comparar, depois abra o mesmo cenário com controle **fixo**.
 
-Os dois entram sozinhos na pasta deles, então também funcionam se forem chamados de outro diretório. Eles procuram o Python no `.venv` (ou `venv`) do projeto, depois no `py` e depois no `python`. Se faltar o Python, o SUMO ou alguma biblioteca, aparece uma mensagem dizendo o que instalar. No fim a janela fica aberta até apertar uma tecla.
+Na parte de baixo, o painel mostra o status (Pronto, Rodando Câmera..., Rodando SUMO...) e a saída do programa. O botão **Encerrar** fecha o que estiver rodando. Se faltar o YOLO (`ultralytics`), o OpenCV, o SUMO ou o `sumo-gui`, o painel avisa e mostra o comando para instalar.
 
-Argumentos a mais pulam o menu e vão direto para o programa:
+O `iniciar.bat` entra sozinho na pasta do projeto, então funciona mesmo em caminhos com espaço, como `D:\Projetos Dev\smart-traffic-light`. Ele procura o Python no `.venv` (ou `venv`) do projeto, depois no `pyw`/`py` e depois no `pythonw`/`python`. Quando acha o `pythonw`, o painel abre sem deixar a janela preta do terminal aberta. Se não achar o Python, aparece uma mensagem dizendo o que fazer.
 
-```bat
-iniciar-camera.bat --mode camera
-iniciar-camera.bat --source samples/teste_curto.mp4
-iniciar-sumo.bat --cenario desbalanceado --controle fixo
-iniciar-sumo.bat --cenario pico --duracao 600
+Também dá para abrir o painel pelo terminal:
+
+```bash
+python app.py
 ```
 
-No `iniciar-sumo.bat`, os argumentos substituem o padrão (vale o último de cada opção).
+E a câmera e o SUMO continuam podendo ser abertos direto pela linha de comando, como nas seções acima:
+
+```bash
+python main.py --mode demo --resize 640
+python main.py --mode camera
+python -m simulacao.demo --cenario desbalanceado --controle fixo
+```
 
 ### Ponte com a visão
 
