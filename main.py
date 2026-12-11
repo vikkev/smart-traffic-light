@@ -26,6 +26,17 @@ from src.visao import (
     segmento_px_para_norm,
 )
 
+
+def janela_foi_fechada(nome_janela, cv2_mod=None):
+    """True se o usuário fechou a janela pelo X (ou ela foi destruída)."""
+    if cv2_mod is None:
+        import cv2 as cv2_mod
+    try:
+        return cv2_mod.getWindowProperty(nome_janela, cv2_mod.WND_PROP_VISIBLE) < 1
+    except cv2_mod.error:
+        return True
+
+
 def aplicar_modo(mode, source):
     """Aplica preset camera|demo. Retorna o source efetivo (string ou int-like).
 
@@ -533,6 +544,9 @@ def main(source, model_path, conf=None, resize=None, log_metricas=True, log_path
             cv2.imshow(nome_janela, saida)
 
             key = cv2.waitKeyEx(1)
+            if janela_foi_fechada(nome_janela, cv2):
+                print("Janela da câmera fechada.")
+                break
             if key == 27 and calibrando:
                 calibrando = False
                 calib_pontos = []
