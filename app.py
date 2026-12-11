@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -180,6 +181,19 @@ def fechou_janela_sumo(saida):
     return "connection closed by sumo" in texto or "janela do sumo fechada" in texto
 
 
+MARCADORES_PRONTO = {
+    "camera": ("iniciando sistema", "linha de contagem:"),
+    "sumo": ("abrindo sumo-gui",),
+}
+TEMPO_MAX_ABRINDO_S = {"camera": 10.0, "sumo": 2.0}
+
+
+def indica_pronto(tipo, linha):
+    """True se a linha de saída mostra que a janela da Câmera/SUMO já abriu."""
+    texto = (linha or "").lower()
+    return any(m in texto for m in MARCADORES_PRONTO.get(tipo, ()))
+
+
 def mensagem_fim(nome, codigo, saida=""):
     """Mensagem amigável quando um processo termina."""
     if codigo == 0:
@@ -291,8 +305,19 @@ class Painel:
         self.servidor = None
         self.fechar_ao_sair_da_janela = True
         self.timer_fechamento = None
+        self.pronto = False
+        self.inicio = 0.0
+        self.status_rodando = ""
 
     # -- log / status --
+
+    def _fase(self):
+        """idle, starting (abrindo) ou running. Chamar com o lock."""
+        if self.processo is None or self.processo.poll() is not None:
+            return "idle"
+        if not self.pronto and time.monotonic() - self.inicio >= TEMPO_MAX_ABRINDO_S.get(self.tipo, 10.0):
+            self.pronto = True
+        return "running" if self.pronto else "starting"
 
     def _log(self, texto):
         for linha in str(texto).rstrip("\n").split("\n"):
@@ -302,9 +327,15 @@ class Painel:
 
     def estado(self):
         with self.lock:
-            rodando = self.processo is not None and self.processo.poll() is None
+            fase = self._fase()
+            rodando = fase != "idle"
+            if fase == "running":
+                self.status = self.status_rodando
+            elif fase == "starting":
+                self.status = f"Abrindo {self.nome}..."
             return {
                 "running": rodando,
+                "phase": fase,
                 "kind": self.tipo if rodando else None,
                 "label": self.rotulo if rodando else "",
                 "status_text": self.status,
@@ -375,7 +406,10 @@ class Painel:
             self.tipo = tipo
             self.nome = nome
             self.rotulo = status
-            self.status = status
+            self.status_rodando = status
+            self.status = f"Abrindo {nome}..."
+            self.pronto = False
+            self.inicio = time.monotonic()
             self.erro = False
             self.saida_atual = []
             self.encerrado_pelo_usuario = False
@@ -390,6 +424,8 @@ class Painel:
                 with self.lock:
                     self.saida_atual.append(linha)
                     self._log(linha)
+                    if processo is self.processo and not self.pronto and indica_pronto(self.tipo, linha):
+                        self.pronto = True
         except Exception:
             pass
         codigo = processo.wait()
@@ -709,7 +745,18 @@ PAGINA = r"""<!doctype html>
     padding: 9px 14px; cursor: pointer;
     transition: background .15s, transform .05s;
   }
-  .acao:hover { background: var(--botao-hover); }
+  .acao:hover:not(:disabled) { background: var(--botao-hover); }
+  .acao:disabled { cursor: default; opacity: .55; }
+  .acao.abrindo, .acao.em-execucao { opacity: 1; }
+  .acao.em-execucao:disabled { background: #3f3f46; }
+  .acao .girando, .status .girando {
+    display: inline-block; border-radius: 50%; flex: none;
+    border: 2px solid rgba(255, 255, 255, 0.35); border-top-color: #fff;
+    animation: girar .7s linear infinite; vertical-align: -2px;
+  }
+  .acao .girando { width: 13px; height: 13px; margin-right: 7px; }
+  .status .girando { width: 11px; height: 11px; border-color: rgba(55, 65, 81, 0.2); border-top-color: #374151; }
+  @keyframes girar { to { transform: rotate(360deg); } }
   .acao:active { transform: translateY(1px); }
   .acao:focus-visible, .segmento button:focus-visible, .icone-botao:focus-visible, .discreto:focus-visible, .link:focus-visible {
     outline: 2px solid rgba(17, 24, 39, 0.35); outline-offset: 2px;
@@ -846,6 +893,9 @@ PAGINA = r"""<!doctype html>
   var modo = "demo";
   var saidaAberta = false;
   var totalLogs = -1;
+  var abrindoLocal = null;
+  var ultimoEstado = { running: false, error: false, logs: [] };
+  var botoes = { camera: "abrir-camera", sumo: "abrir-sumo" };
 
   var $ = function (id) { return document.getElementById(id); };
   var radios = document.querySelectorAll(".segmento button");
@@ -885,12 +935,27 @@ PAGINA = r"""<!doctype html>
   }
   $("ver-saida").addEventListener("click", function () { definirSaida(!saidaAberta); });
 
+  function comecarAbrindo(tipo) {
+    abrindoLocal = tipo;
+    pintarBotoes();
+  }
+
   $("abrir-camera").addEventListener("click", function () {
-    post("/api/camera", { modo: modo }).then(atualizar);
+    if ($("abrir-camera").disabled) return;
+    comecarAbrindo("camera");
+    post("/api/camera", { modo: modo }).then(function (r) {
+      if (!r.ok) abrindoLocal = null;
+      return atualizar();
+    });
   });
   $("abrir-sumo").addEventListener("click", function () {
+    if ($("abrir-sumo").disabled) return;
     abrirPopover(false);
-    post("/api/sumo", { cenario: $("cenario").value, controle: $("controle").value }).then(atualizar);
+    comecarAbrindo("sumo");
+    post("/api/sumo", { cenario: $("cenario").value, controle: $("controle").value }).then(function (r) {
+      if (!r.ok) abrindoLocal = null;
+      return atualizar();
+    });
   });
   $("fechar-erro").addEventListener("click", function () {
     definirSaida(false);
@@ -900,14 +965,44 @@ PAGINA = r"""<!doctype html>
     post("/api/stop").then(atualizar);
   });
 
+  function pintarBotoes() {
+    var e = ultimoEstado;
+    var ativo = e.running ? e.kind : abrindoLocal;
+    var abrindo = e.running ? e.phase === "starting" : !!abrindoLocal;
+    Object.keys(botoes).forEach(function (tipo) {
+      var b = $(botoes[tipo]);
+      var meu = ativo === tipo;
+      b.disabled = !!ativo;
+      b.classList.toggle("abrindo", meu && abrindo);
+      b.classList.toggle("em-execucao", meu && !abrindo);
+      if (meu && abrindo) b.innerHTML = '<i class="girando" aria-hidden="true"></i>Abrindo...';
+      else b.textContent = meu ? "Em execução" : "Abrir";
+    });
+  }
+
   function aplicar(e) {
-    var mostrar = e.running || e.error;
+    if (e.running || e.error) abrindoLocal = null;
+    ultimoEstado = e;
+    pintarBotoes();
+    var iniciando = !e.running && !!abrindoLocal && !e.error;
+    var mostrar = e.running || e.error || iniciando;
     document.body.classList.toggle("com-status", !!mostrar);
     $("rodape").classList.toggle("visivel", mostrar);
     $("rodape").classList.toggle("erro", !!e.error);
-    $("status-texto").textContent = (!e.error && e.running)
-      ? (e.kind === "camera" ? "Rodando Câmera..." : "Rodando SUMO...")
-      : e.status_text;
+    var ponto = document.querySelector(".status i");
+    var abrindoStatus = iniciando || (!e.error && e.running && e.phase === "starting");
+    ponto.className = abrindoStatus ? "girando" : "ponto";
+    if (iniciando) {
+      $("status-texto").textContent = abrindoLocal === "camera" ? "Abrindo Câmera..." : "Abrindo SUMO...";
+    } else if (!e.error && e.running) {
+      if (e.phase === "starting") {
+        $("status-texto").textContent = e.kind === "camera" ? "Abrindo Câmera..." : "Abrindo SUMO...";
+      } else {
+        $("status-texto").textContent = e.kind === "camera" ? "Rodando Câmera..." : "Rodando SUMO...";
+      }
+    } else {
+      $("status-texto").textContent = e.status_text;
+    }
     $("encerrar").hidden = !e.running;
     $("ver-saida").hidden = !e.error;
     $("fechar-erro").hidden = !e.error;

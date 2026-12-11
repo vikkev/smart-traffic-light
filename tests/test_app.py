@@ -248,7 +248,8 @@ def test_rotas_camera_e_stop_com_processo_falso(monkeypatch, tmp_path):
         estado = json.loads(_pedir(s.base + "/api/status")[1])
         assert estado["running"] is True
         assert estado["kind"] == "camera"
-        assert estado["status_text"] == "Rodando Câmera (Webcam)"
+        assert estado["phase"] == "starting"
+        assert estado["status_text"] == "Abrindo Câmera..."
         # não abre outro enquanto roda
         codigo, _ = _pedir(s.base + "/api/sumo", {})
         assert codigo == 409
@@ -282,7 +283,8 @@ def test_rota_sumo_com_processo_falso(monkeypatch):
         assert chamadas == [("pico", "fixo")]
         estado = json.loads(_pedir(s.base + "/api/status")[1])
         assert estado["kind"] == "sumo"
-        assert estado["status_text"] == "Rodando SUMO (pico, fixo)"
+        assert estado["phase"] == "starting"
+        assert estado["status_text"] == "Abrindo SUMO..."
 
 
 def test_rota_inexistente():
@@ -476,3 +478,100 @@ def test_rota_clear_error_dispensa_banner(monkeypatch):
         pagina = _pedir(s.base + "/")[1]
         assert 'id="fechar-erro"' in pagina
         assert "/api/clear-error" in pagina
+
+
+def _esperar_fase(s, fase, tentativas=60):
+    import time
+    estado = {}
+    for _ in range(tentativas):
+        estado = json.loads(_pedir(s.base + "/api/status")[1])
+        if estado["phase"] == fase:
+            break
+        time.sleep(0.1)
+    return estado
+
+
+def test_camera_starting_running_idle(monkeypatch):
+    import sys
+
+    monkeypatch.setattr(app, "verificar_camera", lambda raiz, fonte: [])
+    monkeypatch.setattr(
+        app, "comando_camera",
+        lambda fonte="video", python=None: [
+            sys.executable, "-c",
+            "import time; time.sleep(1.0); print('Iniciando sistema com mode=demo', flush=True); time.sleep(30)",
+        ],
+    )
+    with ServidorTeste() as s:
+        assert json.loads(_pedir(s.base + "/api/status")[1])["phase"] == "idle"
+        _pedir(s.base + "/api/camera", {"modo": "demo"})
+        estado = json.loads(_pedir(s.base + "/api/status")[1])
+        assert estado["phase"] == "starting"
+        assert estado["status_text"] == "Abrindo Câmera..."
+        estado = _esperar_fase(s, "running")
+        assert estado["phase"] == "running"
+        assert estado["status_text"] == "Rodando Câmera (Vídeo de exemplo)"
+        _pedir(s.base + "/api/stop", {})
+        estado = _esperar_fase(s, "idle")
+        assert estado["phase"] == "idle"
+        assert estado["running"] is False
+
+
+def test_sumo_starting_vira_running_pela_saida(monkeypatch):
+    import sys
+
+    monkeypatch.setattr(app, "verificar_sumo", lambda raiz: [])
+    monkeypatch.setattr(
+        app, "comando_sumo",
+        lambda cenario, controle, python=None: [
+            sys.executable, "-c",
+            "import time; time.sleep(0.5); print('Abrindo sumo-gui: pico / fixo', flush=True); time.sleep(30)",
+        ],
+    )
+    with ServidorTeste() as s:
+        _pedir(s.base + "/api/sumo", {"cenario": "pico", "controle": "fixo"})
+        assert json.loads(_pedir(s.base + "/api/status")[1])["phase"] == "starting"
+        estado = _esperar_fase(s, "running")
+        assert estado["status_text"] == "Rodando SUMO (pico, fixo)"
+        _pedir(s.base + "/api/stop", {})
+
+
+def test_fallback_de_tempo_vira_running(monkeypatch):
+    import sys
+    import time
+
+    monkeypatch.setattr(app, "verificar_sumo", lambda raiz: [])
+    monkeypatch.setattr(
+        app, "comando_sumo",
+        lambda cenario, controle, python=None: [sys.executable, "-c", "import time; time.sleep(30)"],
+    )
+    monkeypatch.setitem(app.TEMPO_MAX_ABRINDO_S, "sumo", 0.3)
+    with ServidorTeste() as s:
+        _pedir(s.base + "/api/sumo", {})
+        assert json.loads(_pedir(s.base + "/api/status")[1])["phase"] == "starting"
+        time.sleep(0.5)
+        estado = json.loads(_pedir(s.base + "/api/status")[1])
+        assert estado["phase"] == "running"
+        _pedir(s.base + "/api/stop", {})
+
+
+def test_indica_pronto():
+    assert app.indica_pronto("camera", "Iniciando sistema com mode=demo")
+    assert app.indica_pronto("camera", "Linha de contagem: origem=preset")
+    assert not app.indica_pronto("camera", "Fonte aberta: samples/semaforo.mp4")
+    assert app.indica_pronto("sumo", "Abrindo sumo-gui: pico / fixo")
+    assert not app.indica_pronto("sumo", "oi")
+    assert app.TEMPO_MAX_ABRINDO_S == {"camera": 10.0, "sumo": 2.0}
+
+
+def test_pagina_tem_loading():
+    pagina = app.PAGINA
+    assert "Abrindo..." in pagina
+    assert "Em execução" in pagina
+    assert "@keyframes girar" in pagina
+    assert 'class="girando"' in pagina
+    assert "Abrindo Câmera..." in pagina
+    assert "Abrindo SUMO..." in pagina
+    assert 'comecarAbrindo("camera")' in pagina
+    assert 'comecarAbrindo("sumo")' in pagina
+    assert "b.disabled = !!ativo;" in pagina
