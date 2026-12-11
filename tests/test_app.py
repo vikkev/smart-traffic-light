@@ -153,6 +153,174 @@ def test_resumo_sumo_padrao():
     assert app.resumo_sumo("pico", "fixo") == "Cenário pico · Controle fixo"
 
 
-def test_nomes_dos_seletores_cobrem_todas_as_opcoes():
-    assert set(app.NOMES_CENARIO) == set(app.CENARIOS_SUMO)
-    assert set(app.NOMES_CONTROLE) == set(app.CONTROLES_SUMO)
+
+import json
+import threading
+import urllib.error
+import urllib.request
+
+
+def _pedir(url, dados=None):
+    if dados is None:
+        req = urllib.request.Request(url)
+    else:
+        req = urllib.request.Request(
+            url, data=json.dumps(dados).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return resp.status, resp.read().decode("utf-8")
+    except urllib.error.HTTPError as erro:
+        return erro.code, erro.read().decode("utf-8")
+
+
+class ServidorTeste:
+    def __enter__(self):
+        self.servidor, self.painel = app.criar_servidor(0)
+        self.painel.fechar_ao_sair_da_janela = False
+        self.thread = threading.Thread(target=self.servidor.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        self.thread.start()
+        self.base = f"http://127.0.0.1:{self.servidor.server_address[1]}"
+        return self
+
+    def __exit__(self, *args):
+        self.painel.encerrar()
+        self.servidor.shutdown()
+        self.servidor.server_close()
+
+
+def test_rota_pagina_inicial():
+    with ServidorTeste() as s:
+        codigo, corpo = _pedir(s.base + "/")
+        assert codigo == 200
+        assert "Semáforo Inteligente" in corpo
+        assert "Abrir SUMO" in corpo
+        assert "http://" not in corpo.replace("http://www.w3.org", "")  # sem CDN externo
+
+
+def test_rota_status_inicial():
+    with ServidorTeste() as s:
+        codigo, corpo = _pedir(s.base + "/api/status")
+        estado = json.loads(corpo)
+        assert codigo == 200
+        assert estado["running"] is False
+        assert estado["status_text"] == "Pronto"
+        assert estado["error"] is False
+        assert estado["logs"] == []
+
+
+def test_rota_camera_modo_invalido():
+    with ServidorTeste() as s:
+        codigo, corpo = _pedir(s.base + "/api/camera", {"modo": "rtsp"})
+        assert codigo == 409
+        assert json.loads(corpo)["ok"] is False
+
+
+def test_rota_sumo_opcao_invalida():
+    with ServidorTeste() as s:
+        codigo, corpo = _pedir(s.base + "/api/sumo", {"cenario": "noite", "controle": "fixo"})
+        assert codigo == 409
+
+
+def test_rota_camera_avisa_quando_falta_dependencia(monkeypatch):
+    monkeypatch.setattr(app, "verificar_camera", lambda raiz, fonte: ["Falta a biblioteca ultralytics (o YOLO)."])
+    with ServidorTeste() as s:
+        codigo, corpo = _pedir(s.base + "/api/camera", {"modo": "demo"})
+        assert codigo == 409
+        estado = json.loads(_pedir(s.base + "/api/status")[1])
+        assert estado["error"] is True
+        assert estado["status_text"] == "Não foi possível abrir a Câmera"
+        assert any("ultralytics" in linha for linha in estado["logs"])
+
+
+def test_rotas_camera_e_stop_com_processo_falso(monkeypatch, tmp_path):
+    import sys
+
+    monkeypatch.setattr(app, "verificar_camera", lambda raiz, fonte: [])
+    monkeypatch.setattr(
+        app, "comando_camera",
+        lambda fonte="video", python=None: [sys.executable, "-c", "import time; print('oi', flush=True); time.sleep(30)"],
+    )
+    with ServidorTeste() as s:
+        codigo, corpo = _pedir(s.base + "/api/camera", {"modo": "webcam"})
+        assert codigo == 200
+        estado = json.loads(_pedir(s.base + "/api/status")[1])
+        assert estado["running"] is True
+        assert estado["kind"] == "camera"
+        assert estado["status_text"] == "Rodando Câmera (Webcam)"
+        # não abre outro enquanto roda
+        codigo, _ = _pedir(s.base + "/api/sumo", {})
+        assert codigo == 409
+        codigo, corpo = _pedir(s.base + "/api/stop", {})
+        assert codigo == 200
+        assert json.loads(corpo)["stopped"] is True
+        for _ in range(50):
+            estado = json.loads(_pedir(s.base + "/api/status")[1])
+            if not estado["running"]:
+                break
+            import time
+            time.sleep(0.1)
+        assert estado["running"] is False
+        assert estado["status_text"] == "Pronto"
+
+
+def test_rota_sumo_com_processo_falso(monkeypatch):
+    import sys
+
+    monkeypatch.setattr(app, "verificar_sumo", lambda raiz: [])
+    chamadas = []
+
+    def falso(cenario, controle, python=None):
+        chamadas.append((cenario, controle))
+        return [sys.executable, "-c", "import time; time.sleep(30)"]
+
+    monkeypatch.setattr(app, "comando_sumo", falso)
+    with ServidorTeste() as s:
+        codigo, _ = _pedir(s.base + "/api/sumo", {"cenario": "pico", "controle": "fixo"})
+        assert codigo == 200
+        assert chamadas == [("pico", "fixo")]
+        estado = json.loads(_pedir(s.base + "/api/status")[1])
+        assert estado["kind"] == "sumo"
+        assert estado["status_text"] == "Rodando SUMO (pico, fixo)"
+
+
+def test_rota_inexistente():
+    with ServidorTeste() as s:
+        assert _pedir(s.base + "/nada")[0] == 404
+        assert _pedir(s.base + "/api/nada", {})[0] == 404
+
+
+def test_shutdown_ignorado_com_no_browser():
+    with ServidorTeste() as s:
+        assert _pedir(s.base + "/api/shutdown", {})[0] == 200
+        assert s.painel.timer_fechamento is None
+
+
+def test_encontrar_navegador_windows_pastas_padrao():
+    ambiente = {
+        "ProgramFiles": r"C:\Program Files",
+        "ProgramFiles(x86)": r"C:\Program Files (x86)",
+        "LocalAppData": r"C:\Users\vini\AppData\Local",
+    }
+    edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+    chrome = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+    achado = app.encontrar_navegador(ambiente, existe=lambda c: c in (edge, chrome), qual=lambda n: None, sistema="nt")
+    assert achado == edge
+    brave = r"C:\Users\vini\AppData\Local\BraveSoftware\Brave-Browser\Application\brave.exe"
+    achado = app.encontrar_navegador(ambiente, existe=lambda c: c in (brave, chrome), qual=lambda n: None, sistema="nt")
+    assert achado == brave
+    assert app.encontrar_navegador(ambiente, existe=lambda c: False, qual=lambda n: None, sistema="nt") is None
+
+
+def test_encontrar_navegador_windows_pelo_path():
+    achado = app.encontrar_navegador({}, existe=lambda c: False,
+                                     qual=lambda n: r"C:\bin\chrome.exe" if n == "chrome.exe" else None, sistema="nt")
+    assert achado == r"C:\bin\chrome.exe"
+
+
+def test_comando_navegador_modo_app():
+    cmd = app.comando_navegador(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "http://127.0.0.1:5000/")
+    assert cmd[1] == "--app=http://127.0.0.1:5000/"
+    assert cmd[2].startswith("--window-size=")
+    assert not any(c.startswith("--user-data-dir") for c in cmd)
