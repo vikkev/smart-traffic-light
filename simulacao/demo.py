@@ -12,6 +12,15 @@ from simulacao.cenarios import CENARIOS, DURACAO_PADRAO, SEMENTE
 from simulacao.runner import rodar
 
 
+def janela_fechada_pelo_usuario(erro):
+    """True quando o erro veio de o usuário fechar a janela do sumo-gui."""
+    texto = f"{type(erro).__name__}: {erro}".lower()
+    if "connection closed" in texto or "conexão fechada" in texto or "conexao fechada" in texto:
+        return True
+    # No Windows, fechar o sumo-gui às vezes derruba o socket com estes erros.
+    return any(t in texto for t in ("10054", "10053", "broken pipe", "forcibly closed"))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Demonstração ao vivo no sumo-gui.")
     parser.add_argument("--cenario", default="madrugada", choices=list(CENARIOS.keys()))
@@ -38,6 +47,11 @@ def main(argv=None):
     except FileNotFoundError as erro:
         print(erro)
         return 1
+    except Exception as erro:
+        if not janela_fechada_pelo_usuario(erro):
+            raise
+        print("Janela do SUMO fechada.")
+        return 0
     linha = resultado["resumo"]
     print(
         f"Espera média {linha['espera_media_s']:.2f} s, "

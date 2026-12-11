@@ -174,11 +174,19 @@ def verificar_sumo(raiz=RAIZ, modulos=_modulo_disponivel, sumo_gui=_sumo_gui_dis
     return problemas
 
 
+def fechou_janela_sumo(saida):
+    """True se a saída indica que o usuário fechou a janela do sumo-gui."""
+    texto = (saida or "").lower()
+    return "connection closed by sumo" in texto or "janela do sumo fechada" in texto
+
+
 def mensagem_fim(nome, codigo, saida=""):
     """Mensagem amigável quando um processo termina."""
     if codigo == 0:
         return f"{nome} encerrada." if nome == "Câmera" else f"{nome} encerrado."
     texto = (saida or "").lower()
+    if nome == "SUMO" and fechou_janela_sumo(texto):
+        return "Janela do SUMO fechada."
     dicas = []
     if "ultralytics" in texto and ("modulenotfounderror" in texto or "no module" in texto):
         dicas.append("Falta a biblioteca ultralytics (o YOLO). Rode:\n  " + comando_instalacao("ultralytics"))
@@ -399,11 +407,23 @@ class Painel:
             self.status = "Pronto"
             self.erro = False
             self._log(mensagem_fim(nome, 0))
+        elif nome == "SUMO" and fechou_janela_sumo("".join(self.saida_atual)):
+            self.status = "Pronto"
+            self.erro = False
+            self._log("Janela do SUMO fechada.")
         else:
             self.status = f"{nome} encerrou com erro"
             self.erro = True
             self._log(mensagem_fim(nome, codigo, "".join(self.saida_atual)))
         self.processo = None
+
+    def limpar_erro(self):
+        """Dispensa o aviso de erro do rodapé."""
+        with self.lock:
+            if self.erro:
+                self.erro = False
+                self.status = "Pronto"
+        return {"ok": True}
 
     def encerrar(self):
         with self.lock:
@@ -522,6 +542,8 @@ class Handler(BaseHTTPRequestHandler):
             )
         elif caminho == "/api/stop":
             resultado = self.painel.encerrar()
+        elif caminho == "/api/clear-error":
+            resultado = self.painel.limpar_erro()
         elif caminho == "/api/shutdown":
             self.painel.janela_fechou()
             resultado = {"ok": True}
@@ -740,6 +762,8 @@ PAGINA = r"""<!doctype html>
   .discreto.parar { color: #b91c1c; background: #fef2f2; }
   .discreto.parar:hover { background: #fee2e2; color: #991b1b; }
   .rodape.erro .discreto.parar { background: #fee2e2; }
+  .discreto.fechar-erro { color: #991b1b; font-size: 17px; line-height: 1; padding: 3px 9px 5px; }
+  .discreto.fechar-erro:hover { background: #fee2e2; color: #7f1d1d; }
 
   body.com-status .foto { aspect-ratio: auto; height: 150px; }
   body.com-status.com-saida .foto { height: 64px; }
@@ -811,6 +835,7 @@ PAGINA = r"""<!doctype html>
     <div class="acoes-rodape">
       <button class="discreto" id="ver-saida" hidden>Ver saída</button>
       <button class="discreto parar" id="encerrar" hidden>Encerrar</button>
+      <button class="discreto fechar-erro" id="fechar-erro" hidden aria-label="Fechar aviso" title="Fechar aviso">&times;</button>
     </div>
   </div>
   <div class="saida" id="saida"><pre id="log"></pre></div>
@@ -867,6 +892,10 @@ PAGINA = r"""<!doctype html>
     abrirPopover(false);
     post("/api/sumo", { cenario: $("cenario").value, controle: $("controle").value }).then(atualizar);
   });
+  $("fechar-erro").addEventListener("click", function () {
+    definirSaida(false);
+    post("/api/clear-error").then(atualizar);
+  });
   $("encerrar").addEventListener("click", function () {
     post("/api/stop").then(atualizar);
   });
@@ -881,6 +910,7 @@ PAGINA = r"""<!doctype html>
       : e.status_text;
     $("encerrar").hidden = !e.running;
     $("ver-saida").hidden = !e.error;
+    $("fechar-erro").hidden = !e.error;
     if (!e.error && saidaAberta) definirSaida(false);
 
     if (e.logs.length !== totalLogs) {

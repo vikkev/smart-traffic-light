@@ -382,3 +382,97 @@ def test_pagina_enxuta_com_imagens():
     assert 'rel="icon"' in app.PAGINA
     assert "Escolha o que deseja abrir" not in app.PAGINA
     assert "Personalizar cenário e controle" not in app.PAGINA
+
+
+def test_demo_fecha_limpo_quando_usuario_fecha_sumo(monkeypatch, capsys):
+    from simulacao import demo
+
+    class FatalTraCIError(Exception):
+        pass
+
+    def cair(*a, **k):
+        raise FatalTraCIError("Connection closed by SUMO.")
+
+    monkeypatch.setattr(demo, "rodar", cair)
+    assert demo.main(["--cenario", "desbalanceado", "--controle", "atuado"]) == 0
+    assert "Janela do SUMO fechada." in capsys.readouterr().out
+
+
+def test_demo_mantem_outros_erros(monkeypatch):
+    from simulacao import demo
+
+    def cair(*a, **k):
+        raise RuntimeError("outra falha qualquer")
+
+    monkeypatch.setattr(demo, "rodar", cair)
+    with pytest.raises(RuntimeError):
+        demo.main([])
+
+
+def test_janela_fechada_pelo_usuario_detecta_mensagens():
+    from simulacao import demo
+
+    assert demo.janela_fechada_pelo_usuario(Exception("Connection closed by SUMO."))
+    assert not demo.janela_fechada_pelo_usuario(Exception("algo diferente"))
+
+
+def test_mensagem_fim_sumo_fechado_nao_e_erro():
+    saida = "Traceback...\ntraci.exceptions.FatalTraCIError: Connection closed by SUMO.\n"
+    assert app.fechou_janela_sumo(saida)
+    assert app.mensagem_fim("SUMO", 1, saida) == "Janela do SUMO fechada."
+
+
+def _esperar_fim(s):
+    import time
+
+    for _ in range(80):
+        estado = json.loads(_pedir(s.base + "/api/status")[1])
+        if not estado["running"]:
+            return estado
+        time.sleep(0.1)
+    return estado
+
+
+def test_painel_sumo_fechado_pelo_usuario_sem_erro(monkeypatch):
+    import sys
+
+    monkeypatch.setattr(app, "verificar_sumo", lambda raiz: [])
+    codigo = (
+        "import sys; print('Abrindo sumo-gui'); "
+        "print('traci.exceptions.FatalTraCIError: Connection closed by SUMO.'); sys.exit(1)"
+    )
+    monkeypatch.setattr(app, "comando_sumo", lambda c, k, python=None: [sys.executable, "-c", codigo])
+    with ServidorTeste() as s:
+        assert _pedir(s.base + "/api/sumo", {})[0] == 200
+        estado = _esperar_fim(s)
+        assert estado["running"] is False
+        assert estado["error"] is False
+        assert estado["status_text"] == "Pronto"
+
+
+def test_painel_sumo_erro_real_continua_erro(monkeypatch):
+    import sys
+
+    monkeypatch.setattr(app, "verificar_sumo", lambda raiz: [])
+    monkeypatch.setattr(app, "comando_sumo", lambda c, k, python=None: [sys.executable, "-c", "import sys; print('boom'); sys.exit(1)"])
+    with ServidorTeste() as s:
+        assert _pedir(s.base + "/api/sumo", {})[0] == 200
+        estado = _esperar_fim(s)
+        assert estado["error"] is True
+
+
+def test_rota_clear_error_dispensa_banner(monkeypatch):
+    monkeypatch.setattr(app, "verificar_camera", lambda raiz, fonte: ["Falta a biblioteca ultralytics (o YOLO)."])
+    with ServidorTeste() as s:
+        assert _pedir(s.base + "/api/camera", {"modo": "demo"})[0] == 409
+        estado = json.loads(_pedir(s.base + "/api/status")[1])
+        assert estado["error"] is True
+        codigo, corpo = _pedir(s.base + "/api/clear-error", {})
+        assert codigo == 200
+        for _ in range(3):
+            estado = json.loads(_pedir(s.base + "/api/status")[1])
+            assert estado["error"] is False
+            assert estado["status_text"] == "Pronto"
+        pagina = _pedir(s.base + "/")[1]
+        assert 'id="fechar-erro"' in pagina
+        assert "/api/clear-error" in pagina
